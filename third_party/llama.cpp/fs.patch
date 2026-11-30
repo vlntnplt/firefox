@@ -154,3 +154,44 @@ index 8165ae2c8bbe..115833115dc3 100644
 +       // ggml_backend_load(backend_path);
      }
  }
+diff --git a/common/common.cpp b/common/common.cpp
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -18,7 +18,7 @@
+ #include <cstdarg>
+ #include <cstring>
+ #include <ctime>
+-#include <filesystem>
++// #include <filesystem>
+ #include <fstream>
+ #include <iostream>
+ #include <iterator>
+@@ -972,10 +972,12 @@ bool fs_create_directory_with_parents(const std::string & path) {
+ #endif // _WIN32
+ }
+ 
++#if 0
+ bool fs_is_directory(const std::string & path) {
+     std::filesystem::path dir(path);
+     return std::filesystem::exists(dir) && std::filesystem::is_directory(dir);
+ }
++#endif
+ 
+ std::string fs_get_cache_directory() {
+     std::string cache_directory = "";
+@@ -1033,6 +1035,7 @@ std::string fs_get_cache_file(const std::string & filename) {
+     return cache_directory + filename;
+ }
+ 
++#if 0
+ std::vector<common_file_info> fs_list(const std::string & path, bool include_directories) {
+     std::vector<common_file_info> files;
+     if (path.empty()) return files;
+@@ -1073,6 +1076,7 @@ std::vector<common_file_info> fs_list(const std::string & path, bool include_dir
+ 
+     return files;
+ }
++#endif
+ 
+ //
+ // TTY utils
