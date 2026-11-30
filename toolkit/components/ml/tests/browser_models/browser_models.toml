@@ -34,3 +34,13 @@ skip-if = [
   "tsan",
   "verify",
 ]
+
+["browser_ml_smollm2_response_format.js"]
+skip-if = [
+  "arch == 'x86'",
+  "asan",
+  "debug",
+  "os == 'android'",
+  "tsan",
+  "verify",
+]

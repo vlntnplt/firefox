@@ -74,8 +74,10 @@ await engine.terminate();
 ```
 
 `runWithGenerator` takes the same request. Each `createEngine` call loads its own
-model, which stays loaded until `terminate()`. Requests carrying `tools` reject,
-and `response_format` is ignored.
+model, which stays loaded until `terminate()`. Requests carrying `tools` reject.
+`response_format` constrains the output to its JSON schema as far as a llama.cpp
+grammar can express it: a keyword the grammar cannot express is not enforced, and
+`strict` has no effect.
 
 ## Passing a purpose to a run
 

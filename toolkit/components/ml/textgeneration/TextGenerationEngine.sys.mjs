@@ -48,10 +48,10 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @typedef {object} ChatCompletionRequest
  * @property {Array<{ role: string, content: unknown, tool_calls?: unknown[] }>} args
  * @property {Record<string, any>} [inferenceParams]
- *   Supports temperature, top_p, max_completion_tokens and max_tokens.
+ *   Supports temperature, top_p, max_completion_tokens, max_tokens and
+ *   response_format.
  *   Without a token limit, generation stops after DEFAULT_MAX_TOKENS.
  *   temperature and top_p override the supplied sampler chain.
- *   response_format is ignored.
  * @property {unknown[]} [tools]
  * @property {string} [token]
  * @property {string} [chatId]
@@ -195,6 +195,24 @@ function toSamplers({ temperature, top_p, samplers }) {
   return chain;
 }
 
+// Best effort, like `strict: false` on the remote models: a keyword that a
+// llama.cpp grammar cannot express is not enforced, and the request still runs.
+function toJsonSchema(responseFormat) {
+  switch (responseFormat?.type) {
+    case undefined:
+    case "text":
+      return undefined;
+    case "json_object":
+      return JSON.stringify(responseFormat.schema ?? {});
+    case "json_schema":
+      return JSON.stringify(responseFormat.json_schema?.schema ?? {});
+    default:
+      throw new Error(
+        `TextGenerationEngine: unsupported response_format type "${responseFormat.type}"`
+      );
+  }
+}
+
 /**
  * @param {ChatCompletionRequest} request
  * @returns {TextGenerationRequest}
@@ -225,6 +243,10 @@ function toGenerateRequestFromChatCompletion(request) {
   const generateRequest = { messages, samplers: toSamplers(params) };
   generateRequest.maxTokens =
     params.max_completion_tokens ?? params.max_tokens ?? DEFAULT_MAX_TOKENS;
+  const jsonSchema = toJsonSchema(params.response_format);
+  if (jsonSchema) {
+    generateRequest.jsonSchema = jsonSchema;
+  }
   return generateRequest;
 }
 
