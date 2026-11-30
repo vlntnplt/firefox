@@ -10,7 +10,7 @@
 #  include "mozilla/hwinference/SpeechRecognitionParent.h"
 #endif
 #include "mozilla/llama/LlamaBackend.h"
-#include "mozilla/llama/LlamaRuntimeLinker.h"
+#include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
 #include "nsThreadUtils.h"
 
 namespace mozilla::hwinference {
@@ -59,7 +59,8 @@ ipc::IPCResult HWInferenceChild::RecvNewTextGeneration(
 
 static nsTArray<DeviceDescriptor> ListDevices() {
   nsTArray<DeviceDescriptor> devices;
-  llama::LlamaLibWrapper* lib = llama::LlamaRuntimeLinker::Get();
+  mozinference::MozInferenceLib* lib =
+      mozinference::MozInferenceRuntimeLinker::Get();
   if (!lib) {
     LOGE("ListDevices - llama.cpp is not available");
     return devices;

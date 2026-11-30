@@ -3,14 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "gtest/gtest.h"
-#include "mozilla/llama/LlamaRuntimeLinker.h"
+#include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
 
 #include <iterator>
 #include <string>
 
 TEST(LlamaChatTemplate, Gemma4)
 {
-  auto* lib = mozilla::llama::LlamaRuntimeLinker::Get();
+  auto* lib = mozilla::mozinference::MozInferenceRuntimeLinker::Get();
   ASSERT_NE(lib, nullptr);
   const llama_chat_message messages[] = {{"system", "Instructions"},
                                          {"user", "Question"},
