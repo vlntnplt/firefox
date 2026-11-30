@@ -6,6 +6,8 @@
 #include "mozilla/RefPtr.h"
 #include "mozilla/ScopeExit.h"
 #include "mozilla/llama/LlamaBackend.h"
+#include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
+#include "nsTArray.h"
 
 #include <stdio.h>
 
@@ -51,4 +53,64 @@ TEST(LlamaBackend, TokenizeRetriesWhenTheBufferIsTooSmall)
   << result.inspectErr().mMessage.get();
   ASSERT_TRUE(promptTokens.isSome());
   EXPECT_EQ(*promptTokens, 3u);
+}
+
+TEST(LlamaBackend, RefusesATruncatedModel)
+{
+  FILE* model = fopen("TinyStories-656K.Q8_0.gguf", "rb");
+  ASSERT_TRUE(model);
+  auto closeModel = MakeScopeExit([model] { fclose(model); });
+  ASSERT_EQ(fseek(model, 0, SEEK_END), 0);
+  const long size = ftell(model);
+  ASSERT_GT(size, 0);
+  rewind(model);
+
+  nsTArray<char> half;
+  half.SetLength(size / 2);
+  ASSERT_EQ(fread(half.Elements(), 1, half.Length(), model), half.Length());
+  FILE* truncated = tmpfile();
+  ASSERT_TRUE(truncated);
+  auto closeTruncated = MakeScopeExit([truncated] { fclose(truncated); });
+  ASSERT_EQ(fwrite(half.Elements(), 1, half.Length(), truncated),
+            half.Length());
+  rewind(truncated);
+
+  LlamaModelOptions modelOptions;
+  modelOptions.mUseMmap = false;
+  RefPtr<LlamaBackend> backend = new LlamaBackend();
+  EXPECT_TRUE(backend->Reinitialize(modelOptions, truncated).isErr());
+}
+
+TEST(LlamaBackend, CatchesWhatLlamaThrows)
+{
+  mozinference::MozInferenceLib* lib =
+      mozinference::MozInferenceRuntimeLinker::Get();
+  ASSERT_TRUE(lib);
+  FILE* fp = fopen("TinyStories-656K.Q8_0.gguf", "rb");
+  ASSERT_TRUE(fp);
+  auto closeFp = MakeScopeExit([fp] { fclose(fp); });
+  llama_model_params params = lib->llama_model_default_params();
+  params.use_mmap = false;
+  llama_model* model = lib->llama_model_load_from_file_handle(fp, params);
+  ASSERT_TRUE(model);
+  auto freeModel = MakeScopeExit([&] { lib->llama_model_free(model); });
+  const llama_vocab* vocab = lib->llama_model_get_vocab(model);
+
+  auto toPiece = [&](llama_token aToken) {
+    char piece[16];
+    return lib->fallible.llama_token_to_piece(vocab, aToken, piece,
+                                              sizeof(piece), 0, true);
+  };
+
+  auto valid = toPiece(1);
+  ASSERT_TRUE(valid.isOk());
+  EXPECT_GT(*valid, 0);
+
+  auto outOfRange = toPiece(lib->llama_vocab_n_tokens(vocab));
+  ASSERT_TRUE(outOfRange.isErr());
+  EXPECT_STRNE(outOfRange.Message(), "unknown exception");
+
+  auto again = toPiece(1);
+  ASSERT_TRUE(again.isOk());
+  EXPECT_GT(*again, 0);
 }

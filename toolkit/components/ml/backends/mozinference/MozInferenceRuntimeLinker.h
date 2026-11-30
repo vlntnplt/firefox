@@ -5,8 +5,13 @@
 #ifndef MozInferenceRuntimeLinker_h_
 #define MozInferenceRuntimeLinker_h_
 
+#include <utility>
+
+#include "mozilla/Assertions.h"
 #include "mozilla/Atomics.h"
 #include "llama/llama.h"
+#include "mozilla/mozinference/MozInferenceExceptionGuard.h"
+#include "mozilla/mozinference/MozInferenceResult.h"
 #include "ggml.h"
 #include "ggml-backend.h"
 #ifdef MOZ_WEBSPEECH
@@ -145,9 +150,24 @@ struct MozInferenceLib {
   // Library handle
   PRLibrary* mLibrary;
 
-#define DECLARE_FUNCTION_PTR(ret, name, params) ret(*name) params;
-  MOZINFERENCE_FUNCTION_LIST(DECLARE_FUNCTION_PTR)
+  struct Fallible {
+#define DECLARE_FUNCTION_PTR(ret, name, params) \
+  MozInferenceResultFor<ret>(*name) params;
+    MOZINFERENCE_FUNCTION_LIST(DECLARE_FUNCTION_PTR)
 #undef DECLARE_FUNCTION_PTR
+  } fallible;
+
+#define DECLARE_INFALLIBLE(ret, name, params)                  \
+  template <typename... Args>                                  \
+  ret name(Args&&... aArgs) const {                            \
+    auto result = fallible.name(std::forward<Args>(aArgs)...); \
+    if (MOZ_UNLIKELY(result.isErr())) {                        \
+      MOZ_CRASH(#name " threw");                               \
+    }                                                          \
+    return static_cast<ret>(*std::move(result));               \
+  }
+  MOZINFERENCE_FUNCTION_LIST(DECLARE_INFALLIBLE)
+#undef DECLARE_INFALLIBLE
 };
 
 class MozInferenceRuntimeLinker {
