@@ -13,21 +13,33 @@ SHARED_LIBRARY_NAME = "mozinference"
 SYMBOLS_FILE = "mozinference.symbols"
 
 SOURCES += [
+    "/toolkit/components/ml/backends/llama/LlamaChatCompletions.cpp",
+    "/toolkit/components/ml/backends/llama/LlamaCommonLog.cpp",
     "/toolkit/components/ml/backends/mozinference/MozInferenceExceptionGuard.cpp",
 ]
 
 LOCAL_INCLUDES += [
+    "/third_party/llama.cpp/common",
     "/third_party/llama.cpp/ggml/include",
     "/third_party/llama.cpp/include",
     "/third_party/llama.cpp/src",
+    "/third_party/llama.cpp/vendor",
 ]
 
 DisableStlWrapping()
 
 if CONFIG["CC_TYPE"] == "clang-cl":
     CXXFLAGS += ["/EHs"]
+    rtti_flags = ["/GR"]
 else:
     CXXFLAGS += ["-fexceptions"]
+    rtti_flags = ["-frtti"]
+
+# llama.cpp's jinja headers need RTTI, define unused static functions, and
+# pick their 32-bit hash constants with a ternary clang warns about.
+SOURCES["/toolkit/components/ml/backends/llama/LlamaChatCompletions.cpp"].flags += (
+    rtti_flags + ["-Wno-unused-function", "-Wno-constant-conversion"]
+)
 
 if CONFIG["OS_TARGET"] == "WINNT":
     CXXFLAGS += ["-U_HAS_EXCEPTIONS", "-D_HAS_EXCEPTIONS=1"]

@@ -7,6 +7,7 @@
 
 #include "mozilla/Atomics.h"
 #include "llama/llama.h"
+#include "mozilla/llama/LlamaChatCompletions.h"
 #include "mozilla/mozinference/MozInferenceExceptionGuard.h"
 #include "ggml.h"
 #include "ggml-backend.h"
@@ -17,6 +18,9 @@
 struct PRLibrary;
 
 namespace mozilla::mozinference {
+
+using llama::ChatTemplateParams;
+using llama::FormattedChat;
 
 #ifdef XP_MACOSX
 #  define MOZINFERENCE_METAL_FUNCTION_LIST(X) \
@@ -53,6 +57,20 @@ namespace mozilla::mozinference {
 // Format: X(return_type, name, params)
 #define MOZINFERENCE_FUNCTION_LIST(X)                                       \
   X(bool, TakeException, (char* message, size_t size))                      \
+  X(char*, JsonSchemaToGrammar, (const char* json_schema))                  \
+  X(void, FreeString, (char* string))                                       \
+  X(common_chat_templates*, CreateChatTemplates, (const llama_model* m))    \
+  X(void, DestroyChatTemplates, (common_chat_templates * templates))        \
+  X(FormattedChat*, ApplyChatTemplate,                                      \
+    (const common_chat_templates* templates, const llama_model* model,      \
+     const llama_chat_message* messages, size_t message_count,              \
+     const ChatTemplateParams* params))                                     \
+  X(void, DestroyFormattedChat, (FormattedChat * chat))                     \
+  X(const char*, FormattedChatPrompt, (const FormattedChat* chat))          \
+  X(bool, FormattedChatSupportsReasoning, (const FormattedChat* chat))      \
+  X(const char*, FormattedChatReasoningStart, (const FormattedChat* chat))  \
+  X(const char*, FormattedChatReasoningEnd, (const FormattedChat* chat))    \
+  X(bool, FormattedChatReasoningIsOpen, (const FormattedChat* chat))        \
   X(void, llama_log_set,                                                    \
     (void (*callback)(enum ggml_log_level, const char*, void*),             \
      void* user_data))                                                      \

@@ -1,0 +1,65 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+with Files("**"):
+    BUG_COMPONENT = ("Core", "Machine Learning: General")
+
+AllowCompilerWarnings()
+
+DisableStlWrapping()
+
+SOURCES += [
+    "build-info.cpp",
+    "chat-auto-parser-generator.cpp",
+    "chat-auto-parser-helpers.cpp",
+    "chat-diff-analyzer.cpp",
+    "chat-peg-parser.cpp",
+    "chat.cpp",
+    "common.cpp",
+    "fit.cpp",
+    "jinja/caps.cpp",
+    "jinja/lexer.cpp",
+    "jinja/parser.cpp",
+    "jinja/runtime.cpp",
+    "jinja/string.cpp",
+    "jinja/value.cpp",
+    "json-partial.cpp",
+    "json-schema-to-grammar.cpp",
+    "peg-parser.cpp",
+    "reasoning-budget.cpp",
+    "regex-partial.cpp",
+    "sampling.cpp",
+    "unicode.cpp",
+]
+
+LOCAL_INCLUDES += [
+    "/third_party/llama.cpp/common",
+    "/third_party/llama.cpp/ggml/include",
+    "/third_party/llama.cpp/include",
+    "/third_party/llama.cpp/src",
+    "/third_party/llama.cpp/vendor",
+]
+
+DEFINES["_GNU_SOURCE"] = 1
+DEFINES["GGML_SHARED"] = 1
+DEFINES["GGML_BUILD"] = 1
+DEFINES["LLAMA_SHARED"] = 1
+DEFINES["LLAMA_BUILD"] = 1
+
+if CONFIG["CC_TYPE"] == "clang-cl":
+    CXXFLAGS += ["/EHs", "/GR"]
+else:
+    # The jinja template engine relies on dynamic_cast and typeid.
+    CXXFLAGS += ["-fexceptions", "-frtti"]
+
+if CONFIG["OS_TARGET"] == "WINNT":
+    DEFINES["UNICODE"] = 1
+    DEFINES["NOMINMAX"] = 1
+    CXXFLAGS += ["-U_HAS_EXCEPTIONS", "-D_HAS_EXCEPTIONS=1"]
+
+FINAL_LIBRARY = "mozinference"
+
+LICENSED_UNDER += ["mit"]
