@@ -6,8 +6,6 @@
 #include <sstream>
 #include <algorithm>
 
-#include "moz-overrides.h"
-
 #if __cplusplus >= 202000L
     #define LU8(x) (const char*)(u8##x)
 #else
@@ -93,17 +91,10 @@ llm_chat_template llm_chat_template_from_str(const std::string & name) {
 }
 
 llm_chat_template llm_chat_detect_template(const std::string & tmpl) {
-#if 0
     try {
         return llm_chat_template_from_str(tmpl);
     } catch (const std::out_of_range &) {
         // ignore
-    }
-#endif
-    const auto & LLM_CHAT_TEMPLATES = get_llm_chat_templates();
-    auto chat_template = LLM_CHAT_TEMPLATES.find(tmpl);
-    if (chat_template != LLM_CHAT_TEMPLATES.end()) {
-        return chat_template->second;
     }
 
     auto tmpl_contains = [&tmpl](const char * haystack) -> bool {
