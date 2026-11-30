@@ -106,6 +106,14 @@ using llama::FormattedChat;
   X(struct llama_sampler*, llama_sampler_init_logit_bias,                   \
     (int32_t n_vocab, int32_t n_logit_bias,                                 \
      const llama_logit_bias* logit_bias))                                   \
+  X(struct llama_sampler*, llama_sampler_init_grammar,                      \
+    (const struct llama_vocab* vocab, const char* grammar_str,              \
+     const char* grammar_root))                                             \
+  X(void, llama_sampler_apply,                                              \
+    (struct llama_sampler * smpl, llama_token_data_array * cur_p))          \
+  X(void, llama_sampler_accept,                                             \
+    (struct llama_sampler * smpl, llama_token token))                       \
+  X(float*, llama_get_logits_ith, (struct llama_context * ctx, int32_t i))  \
   X(const struct llama_vocab*, llama_model_get_vocab,                       \
     (const struct llama_model* model))                                      \
   X(int32_t, llama_vocab_n_tokens, (const struct llama_vocab* vocab))       \

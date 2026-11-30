@@ -151,6 +151,7 @@ static LlamaChatOptions ToLlamaChatOptions(const GenerateRequest& aRequest,
   options.mPrompt = std::move(aFormattedPrompt);
   options.mMaxGeneratedTokens = static_cast<int32_t>(aMaxTokens);
   options.mStopOnEndOfGenerationTokens = aRequest.stopOnEndOfGenerationTokens();
+  options.mJsonSchema = aRequest.jsonSchema();
   for (int32_t stopToken : aRequest.stopTokens()) {
     MOZ_RELEASE_ASSERT(options.mStopTokens.AppendElement(stopToken, fallible));
   }

@@ -111,6 +111,7 @@ static GenerateRequest ToGenerateRequest(
   request.maxTokens() = aRequest.mMaxTokens;
   request.bufferLength() = aRequest.mBufferLength;
   request.stopOnEndOfGenerationTokens() = aRequest.mStopOnEndOfGenerationTokens;
+  request.jsonSchema() = aRequest.mJsonSchema;
   for (int32_t stopToken : aRequest.mStopTokens) {
     request.stopTokens().AppendElement(stopToken);
   }

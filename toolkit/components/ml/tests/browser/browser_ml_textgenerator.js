@@ -210,6 +210,87 @@ add_task(async function test_prompt_code_points() {
   }
 });
 
+add_task(async function test_json_schema() {
+  const modelFile = await File.createFromFileName(
+    getTestFilePath("data/Mozilla/test-llama/main/byte-fallback.gguf")
+  );
+  const generator = await TextGenerator.create(modelFile);
+  const request = {
+    messages: [{ role: "user", content: "x" }],
+    maxTokens: 16,
+    samplers: TINYSTORIES_GREEDY_SAMPLERS,
+  };
+  const jsonSchema = JSON.stringify({ const: "yes" });
+  try {
+    const free = await generator.generate(request);
+    Assert.ok(
+      !free.content.includes("yes"),
+      "The model does not say yes by itself"
+    );
+
+    for (const samplers of [
+      [],
+      TINYSTORIES_GREEDY_SAMPLERS,
+      [{ type: "top-k", topK: 4 }, { type: "temperature" }, { type: "dist" }],
+    ]) {
+      generator.clear();
+      // The grammar allows up to 22 whitespace bytes after the value.
+      const constrained = await generator.generate({
+        ...request,
+        maxTokens: 32,
+        samplers,
+        jsonSchema,
+      });
+      Assert.equal(
+        JSON.parse(constrained.content),
+        "yes",
+        "The schema is followed"
+      );
+      Assert.equal(constrained.reason, "eos", "It ends with the schema");
+    }
+
+    generator.clear();
+    const truncated = await generator.generate({
+      ...request,
+      maxTokens: 2,
+      jsonSchema,
+    });
+    Assert.equal(truncated.content, '"y', "The token limit still applies");
+    Assert.equal(truncated.reason, "length", "It reports the limit");
+
+    generator.clear();
+    await Assert.rejects(
+      generator.generate({ ...request, jsonSchema: "{" }),
+      /failed to convert the JSON schema.*parse error/,
+      "Text that is not JSON rejects"
+    );
+    generator.clear();
+    await Assert.rejects(
+      generator.generate({
+        ...request,
+        jsonSchema: JSON.stringify({ $ref: "#/$defs/missing" }),
+      }),
+      /failed to convert the JSON schema/,
+      "A schema llama.cpp cannot convert rejects"
+    );
+    generator.clear();
+    await Assert.rejects(
+      generator.generate({
+        ...request,
+        jsonSchema: JSON.stringify({ type: "string", minLength: 100000 }),
+      }),
+      /cannot use the grammar of the JSON schema/,
+      "A schema whose grammar llama.cpp cannot parse rejects"
+    );
+
+    generator.clear();
+    const after = await generator.generate(request);
+    Assert.equal(after.content, free.content, "The generator still runs");
+  } finally {
+    generator.terminate();
+  }
+});
+
 add_task(async function test_prompt_longer_than_batch() {
   const results = [];
   for (const batchSize of [4, 512]) {

@@ -81,6 +81,7 @@ dictionary TextGenerationRequest {
   sequence<TextGenerationSampler> samplers = [];
   sequence<long> stopTokens = [];
   boolean stopOnEndOfGenerationTokens = true;
+  UTF8String jsonSchema = "";
 };
 
 [GenerateConversionToJS]

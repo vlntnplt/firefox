@@ -14,6 +14,10 @@ SOURCES += [
     "TestTextGeneration.cpp",
 ]
 
+SOURCE_HEADERS += [
+    "LlamaTestUtils.h",
+]
+
 LOCAL_INCLUDES += [
     "/third_party/llama.cpp/ggml/include",
     "/third_party/llama.cpp/include",

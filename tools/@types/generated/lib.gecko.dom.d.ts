@@ -6795,6 +6795,8 @@ interface TextGenerationMessage {
 interface TextGenerationRequest {
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_bufferLength) --> */
     bufferLength?: number;
+    /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_jsonSchema) --> */
+    jsonSchema?: string;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_maxTokens) --> */
     maxTokens?: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_messages) --> */

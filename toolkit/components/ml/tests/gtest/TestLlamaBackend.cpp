@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include "LlamaTestUtils.h"
 #include "gtest/gtest.h"
 #include "mozilla/RefPtr.h"
 #include "mozilla/ScopeExit.h"
@@ -81,6 +82,25 @@ TEST(LlamaBackend, RefusesATruncatedModel)
   EXPECT_TRUE(backend->Reinitialize(modelOptions, truncated).isErr());
 }
 
+TEST(LlamaBackend, GeneratesAfterAnInvalidJsonSchema)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  LlamaChatOptions options;
+  options.mPrompt = "."_ns;
+  options.mMaxGeneratedTokens = 1;
+  auto generate = [&] {
+    return backend->Generate(
+        options, [](const LlamaChatResponse&) -> ResultStatus { return Ok(); },
+        [] { return false; });
+  };
+
+  options.mJsonSchema = "{"_ns;
+  EXPECT_TRUE(generate().isErr());
+  options.mJsonSchema = ""_ns;
+  EXPECT_TRUE(generate().isOk());
+}
+
 TEST(LlamaBackend, CatchesWhatLlamaThrows)
 {
   mozinference::MozInferenceLib* lib =
@@ -112,4 +132,53 @@ TEST(LlamaBackend, CatchesWhatLlamaThrows)
   EXPECT_GT(lib->llama_token_to_piece(vocab, 1, piece, sizeof(piece), 0, true),
             0);
   EXPECT_FALSE(lib->TakeException(message, sizeof(message)));
+}
+
+TEST(LlamaBackend, FreesSamplerWhenChainAddFails)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  auto* lib = mozinference::MozInferenceRuntimeLinker::Get();
+  ASSERT_TRUE(lib);
+
+  static llama_sampler* rejectedSampler = nullptr;
+  static bool rejectedSamplerFreed = false;
+  static decltype(lib->llama_sampler_free) originalFree = nullptr;
+  rejectedSampler = nullptr;
+  rejectedSamplerFreed = false;
+  originalFree = lib->llama_sampler_free;
+  const auto originalAdd = lib->llama_sampler_chain_add;
+  auto restore = MakeScopeExit([&] {
+    lib->llama_sampler_chain_add = originalAdd;
+    lib->llama_sampler_free = originalFree;
+    if (rejectedSampler && !rejectedSamplerFreed) {
+      originalFree(rejectedSampler);
+    }
+    lib->TakeException(nullptr, 0);
+    rejectedSampler = nullptr;
+  });
+
+  lib->llama_sampler_chain_add = [](llama_sampler*, llama_sampler* aSampler) {
+    rejectedSampler = aSampler;
+    auto* lib = mozinference::MozInferenceRuntimeLinker::Get();
+    EXPECT_EQ(lib->JsonSchemaToGrammar("{"), nullptr);
+  };
+  lib->llama_sampler_free = [](llama_sampler* aSampler) {
+    if (aSampler == rejectedSampler) {
+      rejectedSamplerFreed = true;
+    }
+    originalFree(aSampler);
+  };
+
+  LlamaChatOptions options;
+  options.mPrompt = "."_ns;
+  options.mMaxGeneratedTokens = 1;
+  auto result = backend->Generate(
+      options, [](const LlamaChatResponse&) -> ResultStatus { return Ok(); },
+      [] { return false; });
+
+  EXPECT_TRUE(result.isErr());
+  EXPECT_NE(rejectedSampler, nullptr);
+  EXPECT_TRUE(rejectedSamplerFreed);
+  EXPECT_FALSE(lib->TakeException(nullptr, 0));
 }

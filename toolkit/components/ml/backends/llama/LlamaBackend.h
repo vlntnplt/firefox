@@ -105,6 +105,7 @@ struct LlamaChatOptions {
   int32_t mMaxGeneratedTokens = 512;
   bool mStopOnEndOfGenerationTokens = true;
   nsTArray<int32_t> mStopTokens;
+  nsCString mJsonSchema;
   bool mAddBosAndEos = true;
   bool mParseSpecialTokens = true;
   int32_t mMaxCharsPerToken = 256;
@@ -215,6 +216,10 @@ class LlamaBackend {
  private:
   SamplerResult InitializeSampler(const nsTArray<LlamaSamplerConfig>& aSamplers,
                                   const llama_vocab* vocab);
+
+  mozilla::Result<llama_token, Error> SampleWithGrammar(
+      llama_sampler* aSampler, llama_sampler* aGrammar, llama_context* aCtx,
+      const llama_vocab* aVocab, nsTArray<llama_token_data>& aCandidates);
 
   // Loads on the first device matching aOptions.mPlacement that takes the
   // model.
