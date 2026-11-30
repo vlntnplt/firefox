@@ -164,6 +164,8 @@ support-files = [
 
 ["browser_ml_textgenerator.js"]
 
+["browser_ml_textgenerator_reasoning.js"]
+
 ["browser_ml_thompson_sample.js"]
 
 ["browser_ml_utf8_codepoint.js"]

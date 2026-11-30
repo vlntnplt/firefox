@@ -43,6 +43,7 @@ struct GenerateRequest {
   int32_t[] stopTokens;
   bool stopOnEndOfGenerationTokens;
   nsCString jsonSchema;
+  bool reasoning;
 };
 
 struct Timings {
@@ -71,6 +72,7 @@ struct Usage {
   // Unicode code points in the templated prompt.
   uint32_t promptCharacters;
   uint32_t generatedTokens;
+  uint32_t reasoningTokens;
   Timings timings;
 };
 
@@ -86,7 +88,6 @@ struct ResourceUsage {
   ResourceSnapshot after;
 };
 
-// content holds the complete generated text, including every Delta sent.
 struct GenerateResult {
   nsCString content;
   TextGenerationFinishReason reason;

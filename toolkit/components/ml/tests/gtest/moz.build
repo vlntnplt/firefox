@@ -11,6 +11,7 @@ SOURCES += [
     "TestHWInferenceProcess.cpp",
     "TestLlamaBackend.cpp",
     "TestLlamaChatTemplate.cpp",
+    "TestLlamaReasoning.cpp",
     "TestTextGeneration.cpp",
 ]
 

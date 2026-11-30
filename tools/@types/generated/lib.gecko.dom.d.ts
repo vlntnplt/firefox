@@ -6801,6 +6801,8 @@ interface TextGenerationRequest {
     maxTokens?: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_messages) --> */
     messages: TextGenerationMessage[];
+    /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_reasoning) --> */
+    reasoning?: boolean;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_samplers) --> */
     samplers?: TextGenerationSampler[];
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationRequest_stopOnEndOfGenerationTokens) --> */
@@ -6863,6 +6865,8 @@ interface TextGenerationUsage {
     promptCharacters: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationUsage_promptTokens) --> */
     promptTokens: number;
+    /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationUsage_reasoningTokens) --> */
+    reasoningTokens: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGenerationUsage_timings) --> */
     timings: TextGenerationTimings;
 }

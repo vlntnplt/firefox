@@ -112,6 +112,7 @@ static GenerateRequest ToGenerateRequest(
   request.bufferLength() = aRequest.mBufferLength;
   request.stopOnEndOfGenerationTokens() = aRequest.mStopOnEndOfGenerationTokens;
   request.jsonSchema() = aRequest.mJsonSchema;
+  request.reasoning() = aRequest.mReasoning;
   for (int32_t stopToken : aRequest.mStopTokens) {
     request.stopTokens().AppendElement(stopToken);
   }
@@ -137,6 +138,7 @@ static dom::TextGenerationResult ToJSResult(const GenerateResult& aResult) {
   jsResult.mUsage.mPromptTokens = usage.promptTokens();
   jsResult.mUsage.mPromptCharacters = usage.promptCharacters();
   jsResult.mUsage.mGeneratedTokens = usage.generatedTokens();
+  jsResult.mUsage.mReasoningTokens = usage.reasoningTokens();
   jsResult.mUsage.mTimings.mPrefillMs = usage.timings().prefillMs();
   jsResult.mUsage.mTimings.mDecodeMs = usage.timings().decodeMs();
   jsResult.mResources.mBefore.mCpuTimeMs = resources.before().cpuTimeMs();

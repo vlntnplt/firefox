@@ -41,6 +41,7 @@ using llama::LlamaChatOptions;
 using llama::LlamaChatPhase;
 using llama::LlamaChatResponse;
 using llama::LlamaFormatChatOptions;
+using llama::LlamaFormattedChat;
 using llama::LlamaKVCacheDtype;
 using llama::LlamaModelOptions;
 using llama::LlamaSamplerConfig;
@@ -85,9 +86,9 @@ static LlamaKVCacheDtype ToLlamaKVCacheDtype(
 }
 
 static LlamaFormatChatOptions ToFormatChatOptions(
-    const nsTArray<ChatMessage>& aHistory,
-    const nsTArray<ChatMessage>& aMessages) {
+    const nsTArray<ChatMessage>& aHistory, const GenerateRequest& aRequest) {
   LlamaFormatChatOptions options;
+  options.mReasoning = aRequest.reasoning();
   auto append = [&](const nsTArray<ChatMessage>& aSource) {
     for (const ChatMessage& message : aSource) {
       LlamaChatMessage* entry = options.mMessages.AppendElement(fallible);
@@ -97,7 +98,7 @@ static LlamaFormatChatOptions ToFormatChatOptions(
     }
   };
   append(aHistory);
-  append(aMessages);
+  append(aRequest.messages());
   return options;
 }
 
@@ -146,9 +147,10 @@ static uint32_t EffectiveMaxTokens(const GenerateRequest& aRequest) {
 
 static LlamaChatOptions ToLlamaChatOptions(const GenerateRequest& aRequest,
                                            uint32_t aMaxTokens,
-                                           nsCString&& aFormattedPrompt) {
+                                           LlamaFormattedChat&& aChat) {
   LlamaChatOptions options;
-  options.mPrompt = std::move(aFormattedPrompt);
+  options.mPrompt = std::move(aChat.mPrompt);
+  options.mReasoning = std::move(aChat.mReasoning);
   options.mMaxGeneratedTokens = static_cast<int32_t>(aMaxTokens);
   options.mStopOnEndOfGenerationTokens = aRequest.stopOnEndOfGenerationTokens();
   options.mJsonSchema = aRequest.jsonSchema();
@@ -228,24 +230,24 @@ class TextGenerationChild::Generation {
     if (mMaxTokens == 0) {
       Reply(GenerateResponse(
           GenerateResult(nsCString(), TextGenerationFinishReason::Length,
-                         Usage(0, 0, 0, Timings(0.0, 0.0)),
+                         Usage(0, 0, 0, 0, Timings(0.0, 0.0)),
                          ResourceUsage(resourcesBefore, SampleResources()))));
       return;
     }
 
     auto formatted = mChild->mBackend->FormatChat(
-        ToFormatChatOptions(mChild->mHistory, mRequest.messages()));
+        ToFormatChatOptions(mChild->mHistory, mRequest));
     if (formatted.isErr()) {
       Reply(GenerateResponse(GenerateError(formatted.unwrapErr().mMessage)));
       return;
     }
 
-    nsCString prompt = std::move(formatted.unwrap().mPrompt);
-    mPromptCodePoints = CountCodePoints(prompt);
+    LlamaFormattedChat chat = formatted.unwrap();
+    mPromptCodePoints = CountCodePoints(chat.mPrompt);
 
     mGenerateStart = TimeStamp::Now();
     auto status = mChild->mBackend->Generate(
-        ToLlamaChatOptions(mRequest, mMaxTokens, std::move(prompt)),
+        ToLlamaChatOptions(mRequest, mMaxTokens, std::move(chat)),
         [self = RefPtr{this}](const LlamaChatResponse& aChunk) {
           return self->HandleChunk(aChunk);
         },
@@ -278,10 +280,11 @@ class TextGenerationChild::Generation {
     }
 
     Timings timings(prefillMs, decodeMs);
-    Reply(GenerateResponse(GenerateResult(
-        mContent, reason,
-        Usage(mPromptTokens, mPromptCodePoints, mGeneratedTokens, timings),
-        ResourceUsage(resourcesBefore, SampleResources()))));
+    Reply(GenerateResponse(
+        GenerateResult(mContent, reason,
+                       Usage(mPromptTokens, mPromptCodePoints, mGeneratedTokens,
+                             mReasoningTokens, timings),
+                       ResourceUsage(resourcesBefore, SampleResources()))));
   }
 
   // Any thread.
@@ -301,6 +304,10 @@ class TextGenerationChild::Generation {
     mGeneratedTokens += aChunk.mTokens.Length();
     if (!aChunk.mTokens.IsEmpty()) {
       mLastToken = aChunk.mTokens.LastElement();
+    }
+    if (aChunk.mPhase == LlamaChatPhase::Reasoning) {
+      mReasoningTokens += aChunk.mTokens.Length();
+      return Ok();
     }
     if (!AppendDecodedUtf8(*mDecoder, aChunk.mPiece, mPendingDelta)) {
       return Err(
@@ -374,6 +381,7 @@ class TextGenerationChild::Generation {
   uint32_t mPromptTokens = 0;
   uint32_t mPromptCodePoints = 0;
   uint32_t mGeneratedTokens = 0;
+  uint32_t mReasoningTokens = 0;
   int32_t mLastToken = -1;
   TimeStamp mGenerateStart;
   Maybe<TimeStamp> mPrefillEnd;

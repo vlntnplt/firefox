@@ -23,8 +23,14 @@ struct Error {
   nsCString mMessage;
 };
 
+// The prompt opens the reasoning, and mEnd, a token of its own, closes it.
+struct LlamaReasoningFormat {
+  llama_token mEnd = LLAMA_TOKEN_NULL;
+};
+
 struct LlamaFormattedChat {
   nsCString mPrompt;
+  mozilla::Maybe<LlamaReasoningFormat> mReasoning;
 };
 
 using FormattedChatResult = mozilla::Result<LlamaFormattedChat, Error>;
@@ -39,9 +45,10 @@ struct LlamaFormatChatOptions {
   nsTArray<LlamaChatMessage> mMessages;
   // Ends the prompt with the opening of an assistant turn.
   bool mAddAssistant = true;
+  bool mReasoning = false;
 };
 
-enum class LlamaChatPhase : uint8_t { Prompt, Generation };
+enum class LlamaChatPhase : uint8_t { Prompt, Reasoning, Generation };
 
 struct LlamaChatResponse {
   nsCString mPiece;
@@ -110,6 +117,7 @@ struct LlamaChatOptions {
   bool mStopOnEndOfGenerationTokens = true;
   nsTArray<int32_t> mStopTokens;
   nsCString mJsonSchema;
+  mozilla::Maybe<LlamaReasoningFormat> mReasoning;
   bool mAddBosAndEos = true;
   bool mParseSpecialTokens = true;
   int32_t mMaxCharsPerToken = 256;
@@ -228,6 +236,8 @@ class LlamaBackend {
   mozilla::Result<llama_token, Error> SampleWithGrammar(
       llama_sampler* aSampler, llama_sampler* aGrammar, llama_context* aCtx,
       const llama_vocab* aVocab, nsTArray<llama_token_data>& aCandidates);
+
+  mozilla::Maybe<llama_token> SingleToken(const nsACString& aText);
 
   // Loads on the first device matching aOptions.mPlacement that takes the
   // model.

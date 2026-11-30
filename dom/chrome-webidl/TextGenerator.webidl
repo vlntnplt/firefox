@@ -82,6 +82,7 @@ dictionary TextGenerationRequest {
   sequence<long> stopTokens = [];
   boolean stopOnEndOfGenerationTokens = true;
   UTF8String jsonSchema = "";
+  boolean reasoning = false;
 };
 
 [GenerateConversionToJS]
@@ -96,6 +97,7 @@ dictionary TextGenerationUsage {
   /** Unicode code points in the templated prompt. */
   required unsigned long promptCharacters;
   required unsigned long generatedTokens;
+  required unsigned long reasoningTokens;
   required TextGenerationTimings timings;
 };
 
