@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <vector>
 #include <cctype>
+#include <cstdlib>
 
 #ifdef _WIN32
 #    define WIN32_LEAN_AND_MEAN

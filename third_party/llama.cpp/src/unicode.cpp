@@ -13,8 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "moz-overrides.h"
-
 size_t unicode_len_utf8(char src) {
     const size_t lookup[] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4 };
     uint8_t highbits = static_cast<uint8_t>(src) >> 4;
@@ -1423,8 +1421,7 @@ std::vector<std::string> unicode_regex_split(const std::string & text, const std
                 //printf("regex_expr_collapsed: %s\n", regex_expr_collapsed.c_str());
                 bpe_offsets = unicode_regex_split_stl(text_collapsed, regex_expr_collapsed, bpe_offsets);
             } else {
-                fprintf(stderr, "Only use utf-8");
-                std::abort();
+                throw std::runtime_error("Regex without a unicode category is not supported");
                 // // no unicode category used, we can use std::wregex directly
                 // std::wstring wregex_expr(cpts_regex.begin(), cpts_regex.end());
 
