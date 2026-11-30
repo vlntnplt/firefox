@@ -86,11 +86,6 @@ using llama::FormattedChat;
   X(void, llama_attach_threadpool,                                          \
     (struct llama_context * ctx, ggml_threadpool_t threadpool,              \
      ggml_threadpool_t threadpool_batch))                                   \
-  X(const char*, llama_model_chat_template,                                 \
-    (const struct llama_model* model, const char* name))                    \
-  X(int32_t, llama_chat_apply_template,                                     \
-    (const char* tmpl, const struct llama_chat_message* chat, size_t n_msg, \
-     bool add_ass, char* buf, int32_t length))                              \
   X(struct llama_sampler_chain_params, llama_sampler_chain_default_params,  \
     (void))                                                                 \
   X(struct llama_sampler*, llama_sampler_chain_init,                        \

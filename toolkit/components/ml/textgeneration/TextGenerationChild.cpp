@@ -240,7 +240,7 @@ class TextGenerationChild::Generation {
       return;
     }
 
-    nsCString prompt = formatted.unwrap();
+    nsCString prompt = std::move(formatted.unwrap().mPrompt);
     mPromptCodePoints = CountCodePoints(prompt);
 
     mGenerateStart = TimeStamp::Now();

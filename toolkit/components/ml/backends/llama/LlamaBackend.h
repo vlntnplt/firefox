@@ -23,7 +23,11 @@ struct Error {
   nsCString mMessage;
 };
 
-using ChatMessageResult = mozilla::Result<nsCString, Error>;
+struct LlamaFormattedChat {
+  nsCString mPrompt;
+};
+
+using FormattedChatResult = mozilla::Result<LlamaFormattedChat, Error>;
 using ResultStatus = mozilla::Result<mozilla::Ok, Error>;
 
 struct LlamaChatMessage {
@@ -157,7 +161,7 @@ class LlamaBackend {
 
   // Converts structured chat messages into a flat prompt string.
   // Useful for models expecting a plain-text prompt.
-  ChatMessageResult FormatChat(const LlamaFormatChatOptions& aOptions);
+  FormattedChatResult FormatChat(const LlamaFormatChatOptions& aOptions);
 
   // Generates a sequence of tokens using the current model/context.
   // Calls `aTokenCallback` with each token; supports early termination via
@@ -190,6 +194,10 @@ class LlamaBackend {
 
   struct LlamaContextDeleter {
     void operator()(llama_context* aCtx) const;
+  };
+
+  struct LlamaChatTemplatesDeleter {
+    void operator()(common_chat_templates* aTemplates) const;
   };
 
   struct LlamaSamplerDeleter {
@@ -234,6 +242,8 @@ class LlamaBackend {
 
   // Holds the model data. Initialized once & reused across generation sessions.
   LlamaModelUPtr mModel;
+  mozilla::UniquePtr<common_chat_templates, LlamaChatTemplatesDeleter>
+      mChatTemplates;
 
   // Threadpool used for processing single tokens, usually during decoding.
   // Initialized with the model & reused across generation sessions.

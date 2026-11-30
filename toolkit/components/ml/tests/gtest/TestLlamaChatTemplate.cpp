@@ -2,35 +2,54 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include "LlamaTestUtils.h"
 #include "gtest/gtest.h"
-#include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
+#include "mozilla/RefPtr.h"
+#include "mozilla/llama/LlamaBackend.h"
 
-#include <iterator>
-#include <string>
+using namespace mozilla;
+using namespace mozilla::llama;
 
-TEST(LlamaChatTemplate, Gemma4)
-{
-  auto* lib = mozilla::mozinference::MozInferenceRuntimeLinker::Get();
-  ASSERT_NE(lib, nullptr);
-  const llama_chat_message messages[] = {{"system", "Instructions"},
-                                         {"user", "Question"},
-                                         {"assistant", "Answer"}};
-  const char* expected =
-      "<|turn>system\nInstructions<turn|>\n"
-      "<|turn>user\nQuestion<turn|>\n"
-      "<|turn>model\nAnswer<turn|>\n";
-  for (const char* chatTemplate :
-       {"gemma4", "{{ '<|turn>' + message['role'] }}"}) {
-    for (bool addAssistant : {false, true}) {
-      char buffer[512];
-      const int32_t length = lib->llama_chat_apply_template(
-          chatTemplate, messages, std::size(messages), addAssistant, buffer,
-          sizeof(buffer));
-      ASSERT_GT(length, 0);
-      ASSERT_LT(size_t(length), sizeof(buffer));
-      std::string result(buffer, length);
-      EXPECT_EQ(result,
-                std::string(expected) + (addAssistant ? "<|turn>model\n" : ""));
-    }
-  }
+namespace {
+
+LlamaFormatChatOptions Chat() {
+  LlamaFormatChatOptions options;
+  options.mMessages.AppendElement(
+      LlamaChatMessage{"system"_ns, "Instructions"_ns});
+  options.mMessages.AppendElement(LlamaChatMessage{"user"_ns, "Question"_ns});
+  return options;
 }
+
+TEST(LlamaChatTemplate, RunsTheTemplateOfTheModel)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("reasoning.gguf");
+  ASSERT_TRUE(backend);
+  const nsLiteralCString turns =
+      "<|im_start|>system\nInstructions<|im_end|>\n"
+      "<|im_start|>user\nQuestion<|im_end|>\n"_ns;
+
+  LlamaFormatChatOptions options = Chat();
+  auto prompt = backend->FormatChat(options);
+  ASSERT_TRUE(prompt.isOk());
+  EXPECT_EQ(prompt.unwrap().mPrompt,
+            nsCString(turns + "<|im_start|>assistant\n<think></think>"_ns));
+
+  options.mAddAssistant = false;
+  prompt = backend->FormatChat(options);
+  ASSERT_TRUE(prompt.isOk());
+  EXPECT_EQ(prompt.unwrap().mPrompt, turns);
+}
+
+TEST(LlamaChatTemplate, FallsBackToChatML)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  auto prompt = backend->FormatChat(Chat());
+  ASSERT_TRUE(prompt.isOk());
+  EXPECT_EQ(prompt.unwrap().mPrompt,
+            "<|im_start|>system\nInstructions<|im_end|>\n"
+            "<|im_start|>user\nQuestion<|im_end|>\n"
+            "<|im_start|>assistant\n"_ns);
+}
+
+}  // namespace
