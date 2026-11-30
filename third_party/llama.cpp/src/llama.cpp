@@ -26,8 +26,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "moz-overrides.h"
-
 #if defined(_MSC_VER)
 #pragma warning(disable: 4244 4267) // possible loss of data
 #endif
@@ -292,7 +290,7 @@ static std::pair<int, llama_model *> llama_model_load(struct gguf_context * meta
             return {-1, nullptr};
         }
 
-        auto * model = dynamic_cast<llama_model_base *>(model_ptr.get());
+        auto * model = static_cast<llama_model_base *>(model_ptr.get());
         if (model == nullptr) {
             GGML_ABORT("fatal error: model does not implement llama_model_base");
         }
