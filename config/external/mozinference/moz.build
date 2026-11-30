@@ -11,3 +11,23 @@ SHARED_LIBRARY_NAME = "mozinference"
 
 # Export only the symbols we need for dynamic linking
 SYMBOLS_FILE = "mozinference.symbols"
+
+SOURCES += [
+    "/toolkit/components/ml/backends/mozinference/MozInferenceExceptionGuard.cpp",
+]
+
+LOCAL_INCLUDES += [
+    "/third_party/llama.cpp/ggml/include",
+    "/third_party/llama.cpp/include",
+    "/third_party/llama.cpp/src",
+]
+
+DisableStlWrapping()
+
+if CONFIG["CC_TYPE"] == "clang-cl":
+    CXXFLAGS += ["/EHs"]
+else:
+    CXXFLAGS += ["-fexceptions"]
+
+if CONFIG["OS_TARGET"] == "WINNT":
+    CXXFLAGS += ["-U_HAS_EXCEPTIONS", "-D_HAS_EXCEPTIONS=1"]

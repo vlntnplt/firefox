@@ -25,6 +25,11 @@ mozilla::LazyLogModule gLlamaBackendLog("GeckoMLLlamaBackendNative");
 
 namespace mozilla::llama {
 
+static bool Threw(mozinference::MozInferenceLib* aLib, char* aMessage = nullptr,
+                  size_t aSize = 0) {
+  return aLib->TakeException(aMessage, aSize);
+}
+
 void LlamaBackend::GgmlThreadpoolDeleter::operator()(
     struct ggml_threadpool* aTp) const {
   if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
@@ -237,6 +242,9 @@ ResultStatus LlamaBackend::LoadOnFirstDevice(const LlamaModelOptions& aOptions,
     rewind(aFp);
     const TimeStamp loadStart = TimeStamp::Now();
     mModel.reset(mLib->llama_model_load_from_file_handle(aFp, aParams));
+    if (Threw(mLib)) {
+      mModel = nullptr;
+    }
     PROFILER_MARKER(
         ML_TEXT_GENERATION_TRACK, ML_SETUP,
         MarkerTiming::IntervalUntilNowFrom(loadStart), MLDeviceLoadMarker,
@@ -393,7 +401,7 @@ LlamaBackend::ContextResult LlamaBackend::CreateContext(int aNumContext) {
   // parameters. We retain ownership of all objects passed in and must keep them
   // alive for the entire lifetime of the context.
   LlamaContextUPtr ctx(mLib->llama_init_from_model(mModel.get(), ctxParams));
-  if (!ctx) {
+  if (Threw(mLib) || !ctx) {
     auto msg = nsFmtCString("{}: failed to create the llama_context {}",
                             __PRETTY_FUNCTION__, mModelGeneralName);
     LOGE("{}", msg);
@@ -500,14 +508,34 @@ LlamaBackend::SamplerResult LlamaBackend::InitializeSampler(
 
   LlamaSamplerUPtr sampler(mLib->llama_sampler_chain_init(
       mLib->llama_sampler_chain_default_params()));
+  auto fail = [&] {
+    auto msg = nsFmtCString("{}: failed to create the sampler chain {}",
+                            __PRETTY_FUNCTION__, mModelGeneralName);
+    LOGE("{}", msg);
+    return SamplerResult(Error{std::move(msg)});
+  };
+  if (Threw(mLib) || !sampler) {
+    return fail();
+  }
+  auto add = [&](llama_sampler* aElement) {
+    LlamaSamplerUPtr element(aElement);
+    if (Threw(mLib) || !element) {
+      return false;
+    }
+    mLib->llama_sampler_chain_add(sampler.get(), element.get());
+    if (Threw(mLib)) {
+      return false;
+    }
+    (void)element.release();
+    return true;
+  };
 
   // Default to greedy decoding when no samplers are specified.
   // This is a standard inference strategy that requires no tuning
   // and produces deterministic outputs. Often use for Summarization, QA and
   // RAG.
-  if (aSamplers.IsEmpty()) {
-    mLib->llama_sampler_chain_add(sampler.get(),
-                                  mLib->llama_sampler_init_greedy());
+  if (aSamplers.IsEmpty() && !add(mLib->llama_sampler_init_greedy())) {
+    return fail();
   }
 
   auto n_vocab = mLib->llama_vocab_n_tokens(vocab);
@@ -540,8 +568,8 @@ LlamaBackend::SamplerResult LlamaBackend::InitializeSampler(
         break;
     }
 
-    if (samplerElement) {
-      mLib->llama_sampler_chain_add(sampler.get(), samplerElement);
+    if (!add(samplerElement)) {
+      return fail();
     }
   }
 
@@ -595,7 +623,7 @@ ResultStatus LlamaBackend::Generate(
     nPromptTokens = tokenize(promptTokens.Elements(), promptTokens.Length());
   }
 
-  if (nPromptTokens < 0) {
+  if (Threw(mLib) || nPromptTokens < 0) {
     auto msg = nsFmtCString(
         "{}: failed to tokenize the prompt{} {}", __PRETTY_FUNCTION__,
         nPromptTokens == INT32_MIN ? ", the token count overflows" : "",
@@ -625,7 +653,7 @@ ResultStatus LlamaBackend::Generate(
     }
     llama_batch chunk =
         mLib->llama_batch_get_one(promptTokens.Elements() + fed, nBatch);
-    if (mLib->llama_decode(ctx.get(), chunk) != 0) {
+    if (mLib->llama_decode(ctx.get(), chunk) != 0 || Threw(mLib)) {
       auto msg = nsFmtCString("{}: failed to decode the prompt {}",
                               __PRETTY_FUNCTION__, mModelGeneralName);
       LOGE("{}", msg);
@@ -684,7 +712,7 @@ ResultStatus LlamaBackend::Generate(
     LOGV("{}: Decoding to generate next token probabilities {}",
          __PRETTY_FUNCTION__, mModelGeneralName);
 
-    if (mLib->llama_decode(ctx.get(), batch) != 0) {
+    if (mLib->llama_decode(ctx.get(), batch) != 0 || Threw(mLib)) {
       auto msg = nsFmtCString("{}: failed to decode {}", __PRETTY_FUNCTION__,
                               mModelGeneralName);
       LOGE("{}", msg);
@@ -695,6 +723,12 @@ ResultStatus LlamaBackend::Generate(
          __PRETTY_FUNCTION__, mModelGeneralName);
     token = mLib->llama_sampler_sample(sampler.get(), ctx.get(),
                                        lastTokenLogitIndex);
+    if (Threw(mLib)) {
+      auto msg = nsFmtCString("{}: failed to sample {}", __PRETTY_FUNCTION__,
+                              mModelGeneralName);
+      LOGE("{}", msg);
+      return mozilla::Err(Error{std::move(msg)});
+    }
 
     // Sending the end of prompt once we get the first token to ensure
     // all operations are indeed completed.
@@ -738,7 +772,7 @@ ResultStatus LlamaBackend::Generate(
                                         buffer.Length(), lstrip,
                                         aOptions.mRenderSpecialTokens);
 
-    if (n < 0) {
+    if (Threw(mLib) || n < 0) {
       auto msg = nsFmtCString("{}: failed to convert token to string piece {}",
                               __PRETTY_FUNCTION__, mModelGeneralName);
       LOGE("{}", msg);

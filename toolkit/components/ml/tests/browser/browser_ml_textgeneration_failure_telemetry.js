@@ -37,27 +37,6 @@ function unsuccessfulRuns() {
   return events("engineRun").filter(event => event.extra.outcome !== "success");
 }
 
-// crash-me.gguf takes the process down mid-generation. The harness counts
-// the minidump as a failure unless the test claims it.
-async function removeCrashDump(shutdown) {
-  const [subject] = await shutdown;
-  const props = subject.QueryInterface(Ci.nsIPropertyBag2);
-  if (!props.hasKey("dumpID")) {
-    return;
-  }
-  const dumpID = props.getPropertyAsAString("dumpID");
-  await Services.crashmanager.ensureCrashIsPresent(dumpID);
-  const minidumps = Services.dirsvc.get("ProfD", Ci.nsIFile);
-  minidumps.append("minidumps");
-  for (const suffix of [".dmp", ".extra"]) {
-    const file = minidumps.clone();
-    file.append(dumpID + suffix);
-    if (file.exists()) {
-      file.remove(false);
-    }
-  }
-}
-
 add_task(async function test_download_failure() {
   const { cleanup } = await setup();
   try {
@@ -126,21 +105,13 @@ add_task(async function test_aborted_creation() {
   }
 });
 
-add_task(async function test_process_crash_mid_generation() {
-  // Sanitizer builds have no crash reporter, so their signal handler turns
-  // the deliberate crash into a sanitizer report that fails the run.
-  if (AppConstants.ASAN || AppConstants.TSAN) {
-    ok(true, "Skipping the deliberate crash on a sanitizer build");
-    return;
-  }
-  SimpleTest.expectChildProcessCrash();
+add_task(async function test_process_dies_during_a_run() {
   const { cleanup } = await setup();
   try {
     const engine = await createEngine({
       ...TINYSTORIES_ENGINE_OPTIONS,
       engineId: "hwi-tel-crash",
       featureId: "link-preview",
-      modelFile: "crash-me.gguf",
     });
     const { pid } = await getInferenceProcessInfo("hwInference");
     const shutdown = TestUtils.topicObserved(
@@ -148,13 +119,14 @@ add_task(async function test_process_crash_mid_generation() {
       (subject, data) => parseInt(data, 10) === pid
     );
 
-    await Assert.rejects(
-      collectGeneratedText(
-        engine.runWithGenerator({ ...RUN_REQUEST, nPredict: 64 })
-      ),
-      error => error.name === "AbortError"
+    const run = collectGeneratedText(
+      engine.runWithGenerator({ ...RUN_REQUEST, nPredict: 64 })
     );
-    await removeCrashDump(shutdown);
+    Cc["@mozilla.org/processtools-service;1"]
+      .getService(Ci.nsIProcessToolsService)
+      .kill(pid);
+    await Assert.rejects(run, error => error.name === "AbortError");
+    await shutdown;
     noteIntentionalUtilityCrash(pid);
 
     Assert.equal(unsuccessfulRuns().length, 1);

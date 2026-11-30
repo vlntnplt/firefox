@@ -7,6 +7,7 @@
 
 #include "mozilla/Atomics.h"
 #include "llama/llama.h"
+#include "mozilla/mozinference/MozInferenceExceptionGuard.h"
 #include "ggml.h"
 #include "ggml-backend.h"
 #ifdef MOZ_WEBSPEECH
@@ -51,6 +52,7 @@ namespace mozilla::mozinference {
 
 // Format: X(return_type, name, params)
 #define MOZINFERENCE_FUNCTION_LIST(X)                                       \
+  X(bool, TakeException, (char* message, size_t size))                      \
   X(void, llama_log_set,                                                    \
     (void (*callback)(enum ggml_log_level, const char*, void*),             \
      void* user_data))                                                      \
