@@ -9,6 +9,16 @@ with Files('**'):
 
 AllowCompilerWarnings()
 
+DisableStlWrapping()
+
+if CONFIG["CC_TYPE"] == "clang-cl":
+    CXXFLAGS += ["/EHs"]
+else:
+    CXXFLAGS += ["-fexceptions"]
+
+if CONFIG["OS_TARGET"] == "WINNT":
+    CXXFLAGS += ["-U_HAS_EXCEPTIONS", "-D_HAS_EXCEPTIONS=1"]
+
 include('sources.mozbuild')
 
 SOURCES += files["COMMON_SOURCES"]
@@ -185,7 +195,3 @@ FINAL_LIBRARY = 'mozinference'
 # #ifndef ANDROID guard is kept: this directory only enters DIRS when a llama
 # backend is built, which does not happen on Android.
 LICENSED_UNDER += ["mit"]
-
-SOURCE_HEADERS += [
-	"moz-overrides.h",
-]

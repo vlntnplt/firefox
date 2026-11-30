@@ -9,7 +9,7 @@ index 4456259be12d..63dd7ada91f5 100644
 -#include <future>
  #include <regex>
  
- #include "moz-overrides.h"
+ static const size_t kiB = 1024;
 @@ -1422,7 +1421,7 @@ bool llama_model_loader::load_all_data(
      GGML_ASSERT(size_data != 0 && "call init_mappings() first");
  
