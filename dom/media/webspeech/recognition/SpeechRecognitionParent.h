@@ -27,8 +27,8 @@
 #include "nsIThread.h"
 #include "nsStringFwd.h"
 
-namespace mozilla::llama {
-struct LlamaLibWrapper;
+namespace mozilla::mozinference {
+struct MozInferenceLib;
 }
 
 namespace mozilla::hwinference {
@@ -106,7 +106,7 @@ class SpeechRecognitionParent final : public PSpeechRecognitionParent {
   // Milliseconds of audio fed to the model, and of wall clock spent in it.
   std::pair<double, double> PerfCounters() MOZ_EXCLUDES(mTimingLock);
   // Runs on mRecognitionThread, which alone owns mCapiCtx and mCapiStream.
-  void DestroyParakeetContext(mozilla::llama::LlamaLibWrapper* aLib);
+  void DestroyParakeetContext(mozilla::mozinference::MozInferenceLib* aLib);
   void SignalError(const nsCString& aErrorMessage);
 
   // Wall-clock estimate for a position in the fed-audio timeline

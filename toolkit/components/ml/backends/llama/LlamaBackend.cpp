@@ -27,7 +27,7 @@ namespace mozilla::llama {
 
 void LlamaBackend::GgmlThreadpoolDeleter::operator()(
     struct ggml_threadpool* aTp) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
+  if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
     if (lib->ggml_threadpool_free) {
       lib->ggml_threadpool_free(aTp);
     }
@@ -35,7 +35,7 @@ void LlamaBackend::GgmlThreadpoolDeleter::operator()(
 }
 
 void LlamaBackend::LlamaModelDeleter::operator()(llama_model* aModel) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
+  if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
     if (lib->llama_model_free) {
       lib->llama_model_free(aModel);
     }
@@ -43,7 +43,7 @@ void LlamaBackend::LlamaModelDeleter::operator()(llama_model* aModel) const {
 }
 
 void LlamaBackend::LlamaContextDeleter::operator()(llama_context* aCtx) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
+  if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
     if (lib->llama_free) {
       lib->llama_free(aCtx);
     }
@@ -51,7 +51,7 @@ void LlamaBackend::LlamaContextDeleter::operator()(llama_context* aCtx) const {
 }
 
 void LlamaBackend::LlamaSamplerDeleter::operator()(llama_sampler* aSmpl) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
+  if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
     if (lib->llama_sampler_free) {
       lib->llama_sampler_free(aSmpl);
     }
@@ -115,7 +115,7 @@ static dom::HWInferenceDeviceKind DeviceKind(enum ggml_backend_dev_type aType) {
 }
 
 // Initialises an accelerator for real and frees it; the CPU always passes.
-static bool ProbeDevice(const LlamaLibWrapper* aLib,
+static bool ProbeDevice(const mozinference::MozInferenceLib* aLib,
                         ggml_backend_dev_t aDevice) {
   if (aLib->ggml_backend_dev_type(aDevice) == GGML_BACKEND_DEVICE_TYPE_CPU) {
     return true;
@@ -128,7 +128,7 @@ static bool ProbeDevice(const LlamaLibWrapper* aLib,
   return true;
 }
 
-const nsTArray<Device>& Devices(const LlamaLibWrapper* aLib) {
+const nsTArray<Device>& Devices(const mozinference::MozInferenceLib* aLib) {
   static const nsTArray<Device> sDevices = [aLib]() {
     nsTArray<Device> devices;
     for (size_t i = 0; i < aLib->ggml_backend_dev_count(); ++i) {
@@ -161,7 +161,7 @@ const nsTArray<Device>& Devices(const LlamaLibWrapper* aLib) {
 }
 
 // The CPU device, found without probing the accelerators.
-static const Device* CpuDevice(const LlamaLibWrapper* aLib) {
+static const Device* CpuDevice(const mozinference::MozInferenceLib* aLib) {
   static const Maybe<Device> sCpu = [aLib]() -> Maybe<Device> {
     for (size_t i = 0; i < aLib->ggml_backend_dev_count(); ++i) {
       ggml_backend_dev_t dev = aLib->ggml_backend_dev_get(i);
@@ -180,7 +180,8 @@ static const Device* CpuDevice(const LlamaLibWrapper* aLib) {
 // Devices in placement order: by id, or every device of each kind. An empty
 // placement resolves to the CPU alone.
 static nsTArray<const Device*> ResolvePlacement(
-    const LlamaLibWrapper* aLib, const dom::HWInferencePlacement& aPlacement) {
+    const mozinference::MozInferenceLib* aLib,
+    const dom::HWInferencePlacement& aPlacement) {
   nsTArray<const Device*> candidates;
   if (aPlacement.mDevices.IsEmpty() && aPlacement.mKinds.IsEmpty()) {
     if (const Device* cpu = CpuDevice(aLib)) {
@@ -254,18 +255,14 @@ ResultStatus LlamaBackend::LoadOnFirstDevice(const LlamaModelOptions& aOptions,
   return mozilla::Err(Error{std::move(msg)});
 }
 
-LlamaBackend::~LlamaBackend() {
-  LOGD("Entered {}", __PRETTY_FUNCTION__);
-  // Note: mLib is not freed here because LlamaRuntimeLinker manages
-  // the library lifetime as a singleton
-}
+LlamaBackend::~LlamaBackend() { LOGD("Entered {}", __PRETTY_FUNCTION__); }
 
 ResultStatus LlamaBackend::Reinitialize(const LlamaModelOptions& aOptions,
                                         FILE* aFp) {
   LOGV("Entered {}", __PRETTY_FUNCTION__);
 
   if (!mLib) {
-    mLib = LlamaRuntimeLinker::Get();
+    mLib = mozinference::MozInferenceRuntimeLinker::Get();
   }
 
   if (!mLib) {

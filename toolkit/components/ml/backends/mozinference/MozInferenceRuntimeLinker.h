@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#ifndef LlamaRuntimeLinker_h_
-#define LlamaRuntimeLinker_h_
+#ifndef MozInferenceRuntimeLinker_h_
+#define MozInferenceRuntimeLinker_h_
 
 #include "mozilla/Atomics.h"
 #include "llama/llama.h"
@@ -15,7 +15,7 @@
 
 struct PRLibrary;
 
-namespace mozilla::llama {
+namespace mozilla::mozinference {
 
 #ifdef XP_MACOSX
 #  define MOZINFERENCE_METAL_FUNCTION_LIST(X) \
@@ -26,7 +26,7 @@ namespace mozilla::llama {
 
 #ifdef MOZ_WEBSPEECH
 // mudler/parakeet.cpp cache-aware streaming C-API
-#  define MOZINFERENCE_PARKEET_FUNCTION_LIST(X)                             \
+#  define MOZINFERENCE_PARAKEET_FUNCTION_LIST(X)                            \
     X(parakeet_ctx*, parakeet_capi_load_fd, (int fd))                       \
     X(void, parakeet_capi_free, (parakeet_ctx * ctx))                       \
     X(size_t, parakeet_capi_weights_bytes, (const parakeet_ctx* ctx))       \
@@ -46,7 +46,7 @@ namespace mozilla::llama {
     X(void, parakeet_capi_stream_free, (parakeet_stream * s))               \
     X(void, parakeet_capi_free_string, (char* s))
 #else
-#  define MOZINFERENCE_PARKEET_FUNCTION_LIST(X)
+#  define MOZINFERENCE_PARAKEET_FUNCTION_LIST(X)
 #endif
 
 // Format: X(return_type, name, params)
@@ -126,12 +126,12 @@ namespace mozilla::llama {
   X(ggml_backend_t, ggml_backend_dev_init,                                  \
     (ggml_backend_dev_t device, const char* params))                        \
   X(void, ggml_backend_free, (ggml_backend_t backend))                      \
-  MOZINFERENCE_PARKEET_FUNCTION_LIST(X)                                     \
+  MOZINFERENCE_PARAKEET_FUNCTION_LIST(X)                                    \
   MOZINFERENCE_METAL_FUNCTION_LIST(X)
 
-struct LlamaLibWrapper {
-  LlamaLibWrapper() = default;
-  ~LlamaLibWrapper() = default;
+struct MozInferenceLib {
+  MozInferenceLib() = default;
+  ~MozInferenceLib() = default;
 
   enum class LinkResult {
     Success,
@@ -143,14 +143,14 @@ struct LlamaLibWrapper {
   void Unlink();
 
   // Library handle
-  PRLibrary* mLlamaLib;
+  PRLibrary* mLibrary;
 
 #define DECLARE_FUNCTION_PTR(ret, name, params) ret(*name) params;
   MOZINFERENCE_FUNCTION_LIST(DECLARE_FUNCTION_PTR)
 #undef DECLARE_FUNCTION_PTR
 };
 
-class LlamaRuntimeLinker {
+class MozInferenceRuntimeLinker {
  public:
   enum LinkStatus {
     LinkStatus_INIT = 0,
@@ -163,21 +163,21 @@ class LlamaRuntimeLinker {
   static bool Init();
 
   // Get the llama library wrapper
-  static LlamaLibWrapper* Get() {
+  static MozInferenceLib* Get() {
     if (!Init()) {
       return nullptr;
     }
-    return &sLlamaLib;
+    return &sLib;
   }
 
   // Check if the library has been successfully linked
   static bool IsAvailable() { return sLinkStatus == LinkStatus_SUCCEEDED; }
 
  private:
-  static LlamaLibWrapper sLlamaLib;
+  static MozInferenceLib sLib;
   static Atomic<LinkStatus> sLinkStatus;
 };
 
-}  // namespace mozilla::llama
+}  // namespace mozilla::mozinference
 
-#endif  // LlamaRuntimeLinker_h_
+#endif  // MozInferenceRuntimeLinker_h_

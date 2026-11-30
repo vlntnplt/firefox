@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#include "LlamaRuntimeLinker.h"
+#include "MozInferenceRuntimeLinker.h"
 
 #include "mozilla/FileUtils.h"
 #include "mozilla/Logging.h"
@@ -20,17 +20,18 @@
 #  include <windows.h>
 #endif
 
-mozilla::LazyLogModule gLlamaLinkerLog("LlamaRuntimeLinker");
+mozilla::LazyLogModule gMozInferenceLinkerLog("MozInferenceRuntimeLinker");
 extern mozilla::LazyLogModule gLlamaBackendLog;
 
-#define LOG(level, fmt, ...) \
-  MOZ_LOG(gLlamaLinkerLog, level, ("[LlamaRuntimeLinker] " fmt, ##__VA_ARGS__))
+#define LOG(level, fmt, ...)             \
+  MOZ_LOG(gMozInferenceLinkerLog, level, \
+          ("[MozInferenceRuntimeLinker] " fmt, ##__VA_ARGS__))
 
-namespace mozilla::llama {
+namespace mozilla::mozinference {
 
-LlamaLibWrapper LlamaRuntimeLinker::sLlamaLib;
-Atomic<LlamaRuntimeLinker::LinkStatus> LlamaRuntimeLinker::sLinkStatus{
-    LinkStatus_INIT};
+MozInferenceLib MozInferenceRuntimeLinker::sLib;
+Atomic<MozInferenceRuntimeLinker::LinkStatus>
+    MozInferenceRuntimeLinker::sLinkStatus{LinkStatus_INIT};
 
 // llama.cpp's log callback is process-global state, so it is installed once
 // here rather than by each backend instance from its own thread.
@@ -100,8 +101,8 @@ static PRLibrary* LoadLlamaLib(nsIFile* aFile) {
   return lib;
 }
 
-LlamaLibWrapper::LinkResult LlamaLibWrapper::Link() {
-  if (!mLlamaLib) {
+MozInferenceLib::LinkResult MozInferenceLib::Link() {
+  if (!mLibrary) {
     Unlink();
     return LinkResult::NoProvidedLib;
   }
@@ -109,11 +110,11 @@ LlamaLibWrapper::LinkResult LlamaLibWrapper::Link() {
   LOG(LogLevel::Debug, "Linking llama library symbols");
 
   // Use X-macros to bind all functions
-#define BIND_FUNCTION(ret, name, params)                             \
-  if (!((name) = (decltype(name))PR_FindSymbol(mLlamaLib, #name))) { \
-    LOG(LogLevel::Error, "Couldn't load function " #name);           \
-    Unlink();                                                        \
-    return LinkResult::MissingFunction;                              \
+#define BIND_FUNCTION(ret, name, params)                            \
+  if (!((name) = (decltype(name))PR_FindSymbol(mLibrary, #name))) { \
+    LOG(LogLevel::Error, "Couldn't load function " #name);          \
+    Unlink();                                                       \
+    return LinkResult::MissingFunction;                             \
   }
 
   MOZINFERENCE_FUNCTION_LIST(BIND_FUNCTION)
@@ -124,10 +125,10 @@ LlamaLibWrapper::LinkResult LlamaLibWrapper::Link() {
   return LinkResult::Success;
 }
 
-void LlamaLibWrapper::Unlink() {
-  if (mLlamaLib) {
-    PR_UnloadLibrary(mLlamaLib);
-    mLlamaLib = nullptr;
+void MozInferenceLib::Unlink() {
+  if (mLibrary) {
+    PR_UnloadLibrary(mLibrary);
+    mLibrary = nullptr;
   }
 
   // Clear all function pointers using X-macros
@@ -137,7 +138,7 @@ void LlamaLibWrapper::Unlink() {
 }
 
 /* static */
-bool LlamaRuntimeLinker::Init() {
+bool MozInferenceRuntimeLinker::Init() {
   static StaticMutex sInitMutex MOZ_UNANNOTATED;
   StaticMutexAutoLock lock(sInitMutex);
   // Quick return if already initialized
@@ -154,11 +155,11 @@ bool LlamaRuntimeLinker::Init() {
 
   // Get the path to the current executable/library
 #ifdef XP_WIN
-  PathString path =
-      GetLibraryFilePathname(LXUL_DLL, (PRFuncPtr)&LlamaRuntimeLinker::Init);
+  PathString path = GetLibraryFilePathname(
+      LXUL_DLL, (PRFuncPtr)&MozInferenceRuntimeLinker::Init);
 #else
-  PathString path =
-      GetLibraryFilePathname(XUL_DLL, (PRFuncPtr)&LlamaRuntimeLinker::Init);
+  PathString path = GetLibraryFilePathname(
+      XUL_DLL, (PRFuncPtr)&MozInferenceRuntimeLinker::Init);
 #endif
   if (path.IsEmpty()) {
     LOG(LogLevel::Error, "Failed to get library path");
@@ -196,19 +197,19 @@ bool LlamaRuntimeLinker::Init() {
   LOG(LogLevel::Debug, "Attempting to load library from: %s",
       libFile->HumanReadablePath().get());
 
-  sLlamaLib.mLlamaLib = LoadLlamaLib(libFile);
-  if (!sLlamaLib.mLlamaLib) {
+  sLib.mLibrary = LoadLlamaLib(libFile);
+  if (!sLib.mLibrary) {
     LOG(LogLevel::Error, "Failed to load llama library");
     return false;
   }
 
-  LlamaLibWrapper::LinkResult res = sLlamaLib.Link();
-  if (res != LlamaLibWrapper::LinkResult::Success) {
+  MozInferenceLib::LinkResult res = sLib.Link();
+  if (res != MozInferenceLib::LinkResult::Success) {
     LOG(LogLevel::Error, "Failed to link llama library: %d", (int)res);
     return false;
   }
 
-  sLlamaLib.llama_log_set(LlamaLogCallback, nullptr);
+  sLib.llama_log_set(LlamaLogCallback, nullptr);
 
 #ifdef XP_MACOSX
   // Content-process inference is CPU-only. Attempting to register a metal
@@ -222,7 +223,7 @@ bool LlamaRuntimeLinker::Init() {
   disableMetal = disableMetal || !nsCocoaFeatures::ProcessIsRosettaTranslated();
 #  endif
   if (disableMetal) {
-    sLlamaLib.ggml_backend_metal_disable();
+    sLib.ggml_backend_metal_disable();
   }
 #endif
 
@@ -231,4 +232,4 @@ bool LlamaRuntimeLinker::Init() {
   return true;
 }
 
-}  // namespace mozilla::llama
+}  // namespace mozilla::mozinference

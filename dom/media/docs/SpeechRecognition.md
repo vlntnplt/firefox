@@ -36,7 +36,7 @@ Utility Process (HWInference)
   speech recognition, and sends transcription results back to the content
   process.
 - `parakeet.cpp` (mudler/parakeet.cpp) streaming C-API library (via
-  `LlamaRuntimeLinker`, loading it dynamically from `libmozinference`), backed
+  `MozInferenceRuntimeLinker`, loading it dynamically from `libmozinference`), backed
   by `libggml`, optionally using GPU acceleration, for now only macOS.
   `SpeechRecognitionParent` implements the actual speech recognition using the
   library's cache-aware streaming API.
