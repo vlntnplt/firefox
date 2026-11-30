@@ -6,7 +6,7 @@
 #define mozilla_llama_backend_h
 
 #include <functional>
-#include "LlamaRuntimeLinker.h"
+#include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
 #include "ggml.h"
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
@@ -124,7 +124,7 @@ struct Device {
 };
 
 // The devices of this process, enumerated and probed once.
-const nsTArray<Device>& Devices(const LlamaLibWrapper* aLib);
+const nsTArray<Device>& Devices(const mozinference::MozInferenceLib* aLib);
 
 // LlamaBackend is a low-level, internal interface to the llama.cpp engine.
 // It encapsulates model loading, prompt formatting, context setup, and
@@ -225,7 +225,7 @@ class LlamaBackend {
   ContextResult CreateContext(int aNumContext);
 
   // Pointer to the dynamically loaded llama library
-  LlamaLibWrapper* mLib = nullptr;
+  mozinference::MozInferenceLib* mLib = nullptr;
 
   // Holds the model data. Initialized once & reused across generation sessions.
   LlamaModelUPtr mModel;

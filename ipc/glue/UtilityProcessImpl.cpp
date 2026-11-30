@@ -11,7 +11,7 @@
 
 #if defined(XP_WIN) && defined(MOZ_SANDBOX)
 #  include "mozilla/CpuInfo.h"
-#  include "mozilla/llama/LlamaRuntimeLinker.h"
+#  include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
 #  include "mozilla/sandboxTarget.h"
 #  include "WMF.h"
 #  include "WMFDecoderModule.h"
@@ -107,7 +107,7 @@ bool UtilityProcessImpl::Init(int aArgc, char* aArgv[]) {
   }
 
   if (*sandboxingKind == SandboxingKind::HW_INFERENCE) {
-    mozilla::llama::LlamaRuntimeLinker::Init();
+    mozilla::mozinference::MozInferenceRuntimeLinker::Init();
   }
 
   // Go for it

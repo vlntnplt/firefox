@@ -27,7 +27,7 @@
 #include "mozilla/ipc/FileDescriptorUtils.h"
 #include "mozilla/ipc/ProtocolUtils.h"
 #include "mozilla/ipc/UtilityProcessChild.h"
-#include "mozilla/llama/LlamaRuntimeLinker.h"
+#include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
 #include "nsDebug.h"
 #include "nsIDUtils.h"
 #include "nsIMemoryReporter.h"
@@ -545,8 +545,8 @@ void SpeechRecognitionParent::FetchModelFile(const nsCString& aModelId,
 
 void SpeechRecognitionParent::InitializeParakeetContext(
     InitResolver&& aResolver) {
-  mozilla::llama::LlamaLibWrapper* lib =
-      mozilla::llama::LlamaRuntimeLinker::Get();
+  mozilla::mozinference::MozInferenceLib* lib =
+      mozilla::mozinference::MozInferenceRuntimeLinker::Get();
   if (!lib) {
     LOGE("{} Failed to get runtime linker", __func__);
     glean::media_speech_recognition::init_failure
@@ -913,8 +913,8 @@ void SpeechRecognitionParent::SignalError(const nsCString& aErrorMessage) {
 void SpeechRecognitionParent::ProcessAudioStreaming() {
   LOGD("{} Starting cache-aware streaming loop", __func__);
 
-  mozilla::llama::LlamaLibWrapper* lib =
-      mozilla::llama::LlamaRuntimeLinker::Get();
+  mozilla::mozinference::MozInferenceLib* lib =
+      mozilla::mozinference::MozInferenceRuntimeLinker::Get();
 
   // parakeet_capi_stream_feed hands new audio to the model (which keeps its
   // own caches) and commits words as it decodes them; a cache-aware transducer
@@ -1136,7 +1136,7 @@ bool SpeechRecognitionParent::IsRunning() {
 }
 
 void SpeechRecognitionParent::DestroyParakeetContext(
-    mozilla::llama::LlamaLibWrapper* aLib) {
+    mozilla::mozinference::MozInferenceLib* aLib) {
   sModelWeightsBytes = 0;
   if (mCapiStream) {
     aLib->parakeet_capi_stream_free(mCapiStream);
