@@ -109,17 +109,14 @@ MozInferenceLib::LinkResult MozInferenceLib::Link() {
 
   LOG(LogLevel::Debug, "Linking llama library symbols");
 
-  // Use X-macros to bind all functions
-#define BIND_FUNCTION(ret, name, params)                            \
-  if (!((name) = (decltype(name))PR_FindSymbol(mLibrary, #name))) { \
-    LOG(LogLevel::Error, "Couldn't load function " #name);          \
-    Unlink();                                                       \
-    return LinkResult::MissingFunction;                             \
+  auto link =
+      (decltype(&MozInferenceLink))PR_FindSymbol(mLibrary, "MozInferenceLink");
+  if (!link) {
+    LOG(LogLevel::Error, "Couldn't load function MozInferenceLink");
+    Unlink();
+    return LinkResult::MissingFunction;
   }
-
-  MOZINFERENCE_FUNCTION_LIST(BIND_FUNCTION)
-
-#undef BIND_FUNCTION
+  link(this);
 
   LOG(LogLevel::Debug, "Successfully linked all llama functions");
   return LinkResult::Success;
@@ -132,7 +129,7 @@ void MozInferenceLib::Unlink() {
   }
 
   // Clear all function pointers using X-macros
-#define CLEAR_FUNCTION(ret, name, params) name = nullptr;
+#define CLEAR_FUNCTION(ret, name, params) fallible.name = nullptr;
   MOZINFERENCE_FUNCTION_LIST(CLEAR_FUNCTION)
 #undef CLEAR_FUNCTION
 }

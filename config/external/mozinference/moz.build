@@ -11,3 +11,28 @@ SHARED_LIBRARY_NAME = "mozinference"
 
 # Export only the symbols we need for dynamic linking
 SYMBOLS_FILE = "mozinference.symbols"
+
+SOURCES += [
+    "/toolkit/components/ml/backends/mozinference/MozInferenceExceptionGuard.cpp",
+]
+
+LOCAL_INCLUDES += [
+    "/third_party/llama.cpp/ggml/include",
+    "/third_party/llama.cpp/include",
+    "/third_party/llama.cpp/src",
+]
+
+# MozInferenceExceptionGuard catches what llama.cpp throws before it reaches
+# libxul. Catching by type needs RTTI, and Gecko's STL wrappers abort on throw.
+# /EHsc would assume extern "C" functions never throw, and let MSVC drop the
+# catch around llama.cpp's C API.
+DisableStlWrapping()
+
+if CONFIG["CC_TYPE"] == "clang-cl":
+    CXXFLAGS += ["/EHs", "/GR"]
+else:
+    CXXFLAGS += ["-fexceptions", "-frtti"]
+
+# Gecko defines _HAS_EXCEPTIONS=0, which makes MSVC's STL abort instead of throw.
+if CONFIG["OS_TARGET"] == "WINNT":
+    CXXFLAGS += ["-U_HAS_EXCEPTIONS", "-D_HAS_EXCEPTIONS=1"]
