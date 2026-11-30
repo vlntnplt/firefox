@@ -427,3 +427,102 @@ add_task(async function test_engine_response_format() {
     await cleanup();
   }
 });
+
+add_task(async function test_engine_reasoning_effort() {
+  const { cleanup } = await setup();
+  const args = [{ role: "user", content: "x" }];
+  const responseFormat = {
+    type: "json_schema",
+    json_schema: { name: "Letter", schema: { const: "b" } },
+  };
+  let engine;
+  let plainEngine;
+  try {
+    engine = await createEngine({
+      ...TINYSTORIES_ENGINE_OPTIONS,
+      modelFile: "reasoning.gguf",
+      engineId: "hwi-reasoning-effort",
+    });
+
+    for (const reasoning_effort of [undefined, "none", "low", "high"]) {
+      const result = await engine.run({
+        args,
+        inferenceParams: { temperature: 0, reasoning_effort },
+      });
+      const reasons = reasoning_effort && reasoning_effort != "none";
+      Assert.equal(result.finalOutput, "a", "The output is the answer");
+      Assert.equal(
+        result.metrics.reasoningTokens,
+        reasons ? 2 : 0,
+        "The thought is counted"
+      );
+      Assert.equal(
+        result.metrics.outputTokens,
+        reasons ? 3 : 1,
+        "With the answer"
+      );
+    }
+
+    const streamed = await collectGeneratedText(
+      engine.runWithGenerator({
+        args,
+        inferenceParams: { temperature: 0, reasoning_effort: "high" },
+      })
+    );
+    Assert.equal(streamed, "a", "The chunks are the answer");
+
+    const reasoned = await engine.run({
+      args,
+      inferenceParams: {
+        temperature: 0,
+        reasoning_effort: "high",
+        response_format: responseFormat,
+      },
+    });
+    Assert.equal(reasoned.finalOutput, '"b"', "The format holds the answer");
+    Assert.equal(
+      reasoned.metrics.reasoningTokens,
+      2,
+      "The format leaves the thought free"
+    );
+
+    const unreasoned = await engine.run({
+      args,
+      inferenceParams: {
+        temperature: 0,
+        reasoning_effort: "none",
+        response_format: responseFormat,
+      },
+    });
+    Assert.equal(unreasoned.finalOutput, '"b"', "The format holds the answer");
+    Assert.equal(
+      unreasoned.metrics.reasoningTokens,
+      0,
+      "With reasoning off there is no thought"
+    );
+
+    await Assert.rejects(
+      engine.run({ args, inferenceParams: { reasoning_effort: "max" } }),
+      /unsupported reasoning_effort "max"/,
+      "An unknown effort rejects"
+    );
+
+    plainEngine = await createEngine({
+      ...TINYSTORIES_ENGINE_OPTIONS,
+      engineId: "hwi-reasoning-effort-plain",
+    });
+    await plainEngine.run({
+      args,
+      inferenceParams: { reasoning_effort: "none", max_completion_tokens: 4 },
+    });
+    await Assert.rejects(
+      plainEngine.run({ args, inferenceParams: { reasoning_effort: "low" } }),
+      /the chat template has no reasoning to turn on/,
+      "A model without reasoning rejects"
+    );
+  } finally {
+    await engine?.terminate();
+    await plainEngine?.terminate();
+    await cleanup();
+  }
+});

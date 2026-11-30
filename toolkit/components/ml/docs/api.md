@@ -77,7 +77,8 @@ await engine.terminate();
 model, which stays loaded until `terminate()`. Requests carrying `tools` reject.
 `response_format` constrains the output to its JSON schema as far as a llama.cpp
 grammar can express it: a keyword the grammar cannot express is not enforced, and
-`strict` has no effect.
+`strict` has no effect. `reasoning_effort` turns the model's thinking on or off:
+`none` is off, and every other level is on.
 
 ## Passing a purpose to a run
 

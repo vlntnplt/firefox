@@ -48,8 +48,8 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @typedef {object} ChatCompletionRequest
  * @property {Array<{ role: string, content: unknown, tool_calls?: unknown[] }>} args
  * @property {Record<string, any>} [inferenceParams]
- *   Supports temperature, top_p, max_completion_tokens, max_tokens and
- *   response_format.
+ *   Supports temperature, top_p, max_completion_tokens, max_tokens,
+ *   response_format and reasoning_effort.
  *   Without a token limit, generation stops after DEFAULT_MAX_TOKENS.
  *   temperature and top_p override the supplied sampler chain.
  * @property {unknown[]} [tools]
@@ -213,6 +213,20 @@ function toJsonSchema(responseFormat) {
   }
 }
 
+const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
+
+function toReasoning(reasoningEffort) {
+  if (reasoningEffort == null) {
+    return undefined;
+  }
+  if (!REASONING_EFFORTS.includes(reasoningEffort)) {
+    throw new Error(
+      `TextGenerationEngine: unsupported reasoning_effort "${reasoningEffort}"`
+    );
+  }
+  return reasoningEffort !== "none";
+}
+
 /**
  * @param {ChatCompletionRequest} request
  * @returns {TextGenerationRequest}
@@ -247,6 +261,10 @@ function toGenerateRequestFromChatCompletion(request) {
   if (jsonSchema) {
     generateRequest.jsonSchema = jsonSchema;
   }
+  const reasoning = toReasoning(params.reasoning_effort);
+  if (reasoning !== undefined) {
+    generateRequest.reasoning = reasoning;
+  }
   return generateRequest;
 }
 
@@ -273,6 +291,7 @@ function toEngineMetrics(result, runTimestamps) {
     inputTokens: usage.promptTokens,
     inputCharacters: usage.promptCharacters,
     outputTokens,
+    reasoningTokens: usage.reasoningTokens,
     inferenceTime: usage.timings.prefillMs + decodingTime,
     decodingTime,
     timeToFirstToken: usage.timings.prefillMs,
