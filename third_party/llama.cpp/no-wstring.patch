@@ -2,7 +2,7 @@ diff --git a/src/unicode.cpp b/src/unicode.cpp
 index f7870412a3f4..4a2f58237548 100644
 --- a/src/unicode.cpp
 +++ b/src/unicode.cpp
-@@ -1368,20 +1368,22 @@ std::vector<std::string> unicode_regex_split(const std::string & text, const std
+@@ -1368,20 +1368,21 @@ std::vector<std::string> unicode_regex_split(const std::string & text, const std
                  //printf("regex_expr_collapsed: %s\n", regex_expr_collapsed.c_str());
                  bpe_offsets = unicode_regex_split_stl(text_collapsed, regex_expr_collapsed, bpe_offsets);
              } else {
@@ -20,8 +20,7 @@ index f7870412a3f4..4a2f58237548 100644
 -                //printf("text: %s\n", text.c_str());
 -                //printf("regex_expr: %s\n", regex_expr.c_str());
 -                bpe_offsets = unicode_regex_split_stl(wtext, wregex_expr, bpe_offsets);
-+                fprintf(stderr, "Only use utf-8");
-+                std::abort();
++                throw std::runtime_error("Regex without a unicode category is not supported");
 +                // // no unicode category used, we can use std::wregex directly
 +                // std::wstring wregex_expr(cpts_regex.begin(), cpts_regex.end());
 +

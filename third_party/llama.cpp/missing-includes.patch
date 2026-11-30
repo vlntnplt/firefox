@@ -8,8 +8,8 @@ index c4b9b54290ea..ffbfccec4a60 100644
  #include <vector>
 +#include <cerrno>
  
- #include "moz-overrides.h"
- 
+ #define GGUF_MAX_STRING_LENGTH  (1024*1024*1024)
+ #define GGUF_MAX_ARRAY_ELEMENTS (1024*1024*1024)
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
 index e3e93b135e96..d75719583881 100644
 --- a/src/llama-model-loader.cpp
@@ -20,8 +20,8 @@ index e3e93b135e96..d75719583881 100644
  #include <regex>
 +#include <mutex>
  
- #include "moz-overrides.h"
- 
+ static const size_t kiB = 1024;
+ static const size_t MiB = 1024*kiB;
 
 diff --git a/ggml/src/ggml-metal/ggml-metal.cpp b/ggml/src/ggml-metal/ggml-metal.cpp
 --- a/ggml/src/ggml-metal/ggml-metal.cpp
@@ -34,3 +34,14 @@ diff --git a/ggml/src/ggml-metal/ggml-metal.cpp b/ggml/src/ggml-metal/ggml-metal
  #include <mutex>
  #include <string>
  
+diff --git a/ggml/src/ggml-backend-reg.cpp b/ggml/src/ggml-backend-reg.cpp
+--- a/ggml/src/ggml-backend-reg.cpp
++++ b/ggml/src/ggml-backend-reg.cpp
+@@ -10,6 +10,7 @@
+ #include <type_traits>
+ #include <vector>
+ #include <cctype>
++#include <cstdlib>
+ 
+ #ifdef _WIN32
+ #    define WIN32_LEAN_AND_MEAN
