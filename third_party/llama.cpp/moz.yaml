@@ -138,3 +138,5 @@ vendoring:
         - vec-dot-signatures.patch # give the f32/f16/bf16 dot kernels the ggml_vec_dot_t signature, for UBSan
         - wordpiece-tokenizer.patch # match HF/transformers.js WordPiece normalization
         - localtime.patch # use the thread-safe localtime_r and localtime_s
+        - incomplete-json-schema.patch # reject a JSON schema the grammar would only partly enforce
+        - dist-no-token.patch # keep the release fallback in debug when every logit is -inf, which mostly tests reach
