@@ -289,3 +289,35 @@ add_task(async function test_engine_chat_completion_request() {
     await cleanup();
   }
 });
+
+add_task(async function test_engine_never_reasons() {
+  const { cleanup } = await setup();
+  const args = [{ role: "user", content: "x" }];
+  let engine;
+  try {
+    engine = await createEngine({
+      ...TINYSTORIES_ENGINE_OPTIONS,
+      modelFile: "reasoning.gguf",
+      engineId: "hwi-never-reasons",
+    });
+    for (const reasoning_effort of [undefined, "none"]) {
+      const result = await engine.run({
+        args,
+        inferenceParams: { temperature: 0, reasoning_effort },
+      });
+      Assert.equal(result.finalOutput, "a", "The answer comes alone");
+    }
+    const streamed = await collectGeneratedText(
+      engine.runWithGenerator({ args, inferenceParams: { temperature: 0 } })
+    );
+    Assert.equal(streamed, "a", "The answer streams alone");
+    await Assert.rejects(
+      engine.run({ args, inferenceParams: { reasoning_effort: "low" } }),
+      /unsupported reasoning_effort "low"/,
+      "Reasoning cannot be turned on"
+    );
+  } finally {
+    await engine?.terminate();
+    await cleanup();
+  }
+});

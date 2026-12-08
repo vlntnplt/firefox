@@ -75,7 +75,9 @@ await engine.terminate();
 
 `runWithGenerator` takes the same request. Each `createEngine` call loads its own
 model, which stays loaded until `terminate()`. Requests carrying `tools` reject,
-and `response_format` is ignored.
+and `response_format` is ignored. The model never thinks: `reasoning_effort`
+accepts only `none`, and an absent one means `none`. A model whose chat template
+opens a thought anyway rejects.
 
 ## Passing a purpose to a run
 

@@ -48,7 +48,8 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @typedef {object} ChatCompletionRequest
  * @property {Array<{ role: string, content: unknown, tool_calls?: unknown[] }>} args
  * @property {Record<string, any>} [inferenceParams]
- *   Supports temperature, top_p, max_completion_tokens and max_tokens.
+ *   Supports temperature, top_p, max_completion_tokens, max_tokens and
+ *   reasoning_effort.
  *   Without a token limit, generation stops after DEFAULT_MAX_TOKENS.
  *   temperature and top_p override the supplied sampler chain.
  *   response_format is ignored.
@@ -225,6 +226,11 @@ function toGenerateRequestFromChatCompletion(request) {
   const generateRequest = { messages, samplers: toSamplers(params) };
   generateRequest.maxTokens =
     params.max_completion_tokens ?? params.max_tokens ?? DEFAULT_MAX_TOKENS;
+  if (params.reasoning_effort != null && params.reasoning_effort !== "none") {
+    throw new Error(
+      `TextGenerationEngine: unsupported reasoning_effort "${params.reasoning_effort}"`
+    );
+  }
   return generateRequest;
 }
 
