@@ -189,6 +189,8 @@ if CONFIG["OS_TARGET"] == "WINNT":
     "advapi32",
   ]
 
+DIRS += ["common"]
+
 FINAL_LIBRARY = 'mozinference'
 
 # Declared here rather than in the shared notice's path list so that the old
