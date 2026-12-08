@@ -28,6 +28,8 @@ struct ChatRequest {
   const llama_chat_message* mMessages;
   size_t mMessageCount;
   bool mAddAssistant;
+  const char* mJsonSchema;
+  size_t mJsonSchemaLength;
 };
 
 struct Chat;
@@ -60,6 +62,7 @@ common_sampler* CreateSampler(const llama_model* aModel, const Chat* aChat,
 
 void DestroySampler(common_sampler* aSampler);
 
+// Samples the next token, and advances the grammar past it.
 llama_token SampleAndAccept(common_sampler* aSampler, llama_context* aContext);
 
 }  // namespace mozilla::llama

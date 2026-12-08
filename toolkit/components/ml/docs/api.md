@@ -74,10 +74,32 @@ await engine.terminate();
 ```
 
 `runWithGenerator` takes the same request. Each `createEngine` call loads its own
-model, which stays loaded until `terminate()`. Requests carrying `tools` reject,
-and `response_format` is ignored. The model never thinks: `reasoning_effort`
-accepts only `none`, and an absent one means `none`. A model whose chat template
-opens a thought anyway rejects.
+model, which stays loaded until `terminate()`.
+
+`response_format` constrains the output to its JSON schema, and `strict` has no
+effect. The model never thinks, and an absent `reasoning_effort` means `none`.
+A request the engine cannot serve faithfully rejects:
+
+| Rejected | Error mentions | Recovery |
+|---|---|---|
+| `tools` | `tools are not supported` | Not supported on device. |
+| `reasoning_effort` other than `none` | `unsupported reasoning_effort` | Omit it, or send `"none"`. |
+| An unknown `response_format.type` | `unsupported response_format type` | Use `text`, `json_object` or `json_schema`. |
+| `json_schema` without a `schema` | `needs a schema` | Supply the schema. |
+| A schema that is not JSON, not an object, empty, or contains a NUL | `parse error`, `non-empty object`, `NUL` | Fix the schema. |
+| A schema llama.cpp can only partly convert, such as a regex lookahead or an unsupported `format` | `conversion was incomplete` | Drop or simplify the keyword, and validate the result yourself. |
+| A schema whose grammar llama.cpp cannot parse, typically a large `maxLength`, `minLength` or `maxItems` | `cannot use the grammar of the JSON schema` | Lower the bounds, and truncate or validate after generation. |
+| A chat template that opens a thought | `opens a thought` | The model is not supported. |
+| A chat template llama.cpp cannot analyse | `Unable to generate parser for this template` | The model is not supported. |
+
+`TextGenerator` also rejects:
+
+| Rejected | Error mentions | Recovery |
+|---|---|---|
+| A sampler chain that doesn't end with `dist`, or repeats a sampler | `must end with dist`, `repeats a sampler` | Fix the chain. An empty chain means greedy. |
+| A logit bias that is not the first sampler | `logit bias must start` | Move it first. |
+| A logit bias that leaves the schema no token | `leave no token` | Remove the bias that conflicts with the schema. |
+| `jsonSchema` with `stopOnEndOfGenerationTokens: false` | `needs stopOnEndOfGenerationTokens` | Drop one of the two. |
 
 ## Passing a purpose to a run
 

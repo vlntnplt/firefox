@@ -86,9 +86,9 @@ static LlamaKVCacheDtype ToLlamaKVCacheDtype(
 }
 
 static LlamaFormatChatOptions ToFormatChatOptions(
-    const nsTArray<ChatMessage>& aHistory,
-    const nsTArray<ChatMessage>& aMessages) {
+    const nsTArray<ChatMessage>& aHistory, const GenerateRequest& aRequest) {
   LlamaFormatChatOptions options;
+  options.mJsonSchema = aRequest.jsonSchema();
   auto append = [&](const nsTArray<ChatMessage>& aSource) {
     for (const ChatMessage& message : aSource) {
       LlamaChatMessage* entry = options.mMessages.AppendElement(fallible);
@@ -98,7 +98,7 @@ static LlamaFormatChatOptions ToFormatChatOptions(
     }
   };
   append(aHistory);
-  append(aMessages);
+  append(aRequest.messages());
   return options;
 }
 
@@ -235,7 +235,7 @@ class TextGenerationChild::Generation {
     }
 
     auto formatted = mChild->mBackend->FormatChat(
-        ToFormatChatOptions(mChild->mHistory, mRequest.messages()));
+        ToFormatChatOptions(mChild->mHistory, mRequest));
     if (formatted.isErr()) {
       Reply(GenerateResponse(GenerateError(formatted.unwrapErr().mMessage)));
       return;

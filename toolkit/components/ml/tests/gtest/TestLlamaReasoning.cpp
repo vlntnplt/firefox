@@ -12,16 +12,18 @@ using namespace mozilla::llama;
 
 namespace {
 
-FormattedChatResult Format(LlamaBackend* aBackend) {
+FormattedChatResult Format(LlamaBackend* aBackend,
+                           const char* aJsonSchema = "") {
   LlamaFormatChatOptions options;
   options.mMessages.AppendElement(LlamaChatMessage{"user"_ns, "Hi"_ns});
+  options.mJsonSchema = aJsonSchema;
   return aBackend->FormatChat(options);
 }
 
-nsCString Answer(LlamaBackend* aBackend,
+nsCString Answer(LlamaBackend* aBackend, const char* aJsonSchema = "",
                  nsTArray<LlamaSamplerConfig>&& aSamplers = {}) {
   nsCString answer;
-  auto formatted = Format(aBackend);
+  auto formatted = Format(aBackend, aJsonSchema);
   EXPECT_TRUE(formatted.isOk());
   if (formatted.isErr()) {
     return answer;
@@ -59,6 +61,7 @@ TEST(LlamaReasoning, LeavesTheThoughtOutOfTheAnswer)
   RefPtr<LlamaBackend> backend = LoadLlamaBackend("reasoning.gguf");
   ASSERT_TRUE(backend);
   EXPECT_STREQ(Answer(backend).get(), "a");
+  EXPECT_STREQ(Answer(backend, R"({"const": "b"})").get(), "\"b\"");
 }
 
 TEST(LlamaReasoning, ReloadingRefreshesTheTemplate)
@@ -97,8 +100,9 @@ TEST(LlamaReasoning, NeverOpensAThought)
   ASSERT_TRUE(backend);
   const llama_token thinkStart = 261;
   const llama_token thinkEnd = 262;
-  EXPECT_EQ(Answer(backend, Promote(thinkStart)).Find("<think>"), kNotFound);
-  EXPECT_NE(Answer(backend, Promote(thinkEnd)).Find("</think>"), kNotFound);
+  EXPECT_EQ(Answer(backend, "", Promote(thinkStart)).Find("<think>"),
+            kNotFound);
+  EXPECT_NE(Answer(backend, "", Promote(thinkEnd)).Find("</think>"), kNotFound);
 }
 
 TEST(LlamaReasoning, RejectsATemplateThatOpensAThought)
@@ -121,6 +125,7 @@ TEST(LlamaReasoning, TurnsReasoningOffForGemma4)
   EXPECT_STREQ(formatted.unwrap().mPrompt.get(),
                "<|turn>user\nHi<turn|>\n"
                "<|turn>model\n<|channel>thought\n<channel|>");
+  EXPECT_STREQ(Answer(backend, R"({"const": "b"})").get(), "\"b\"");
 }
 
 }  // namespace

@@ -46,6 +46,7 @@ struct LlamaFormatChatOptions {
   nsTArray<LlamaChatMessage> mMessages;
   // Ends the prompt with the opening of an assistant turn.
   bool mAddAssistant = true;
+  nsCString mJsonSchema;
 };
 
 enum class LlamaChatPhase : uint8_t { Prompt, Generation };

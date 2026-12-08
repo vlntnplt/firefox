@@ -42,6 +42,7 @@ struct GenerateRequest {
   Sampler[] samplers;
   int32_t[] stopTokens;
   bool stopOnEndOfGenerationTokens;
+  nsCString jsonSchema;
 };
 
 struct Timings {
