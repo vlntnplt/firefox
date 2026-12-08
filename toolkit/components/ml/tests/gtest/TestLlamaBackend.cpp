@@ -10,6 +10,7 @@
 #include "mozilla/mozinference/MozInferenceRuntimeLinker.h"
 #include "nsTArray.h"
 
+#include <math.h>
 #include <stdio.h>
 
 #include <initializer_list>
@@ -84,6 +85,33 @@ TEST(LlamaBackend, RefusesATruncatedModel)
   EXPECT_TRUE(backend->Reinitialize(modelOptions, truncated).isErr());
 }
 
+static ResultStatus GenerateWithSchema(LlamaBackend* aBackend,
+                                       const nsACString& aJsonSchema) {
+  LlamaFormatChatOptions format;
+  format.mMessages.AppendElement(LlamaChatMessage{"user"_ns, "."_ns});
+  format.mJsonSchema = aJsonSchema;
+  auto formatted = aBackend->FormatChat(format);
+  if (formatted.isErr()) {
+    return Err(formatted.unwrapErr());
+  }
+  LlamaFormattedChat chat = formatted.unwrap();
+  LlamaChatOptions options;
+  options.mPrompt = chat.mPrompt;
+  options.mChat = std::move(chat.mChat);
+  options.mMaxGeneratedTokens = 1;
+  return aBackend->Generate(
+      options, [](const LlamaChatResponse&) -> ResultStatus { return Ok(); },
+      [] { return false; });
+}
+
+TEST(LlamaBackend, GeneratesAfterAnInvalidJsonSchema)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  EXPECT_TRUE(GenerateWithSchema(backend, "{"_ns).isErr());
+  EXPECT_TRUE(GenerateWithSchema(backend, ""_ns).isOk());
+}
+
 TEST(LlamaBackend, CatchesWhatLlamaThrows)
 {
   mozinference::MozInferenceLib* lib =
@@ -132,9 +160,19 @@ static LlamaSamplerConfig LogitBias(
 }
 
 static Result<int32_t, Error> FirstToken(
-    LlamaBackend* aBackend, nsTArray<LlamaSamplerConfig>&& aSamplers) {
+    LlamaBackend* aBackend, nsTArray<LlamaSamplerConfig>&& aSamplers,
+    const nsACString& aJsonSchema = ""_ns) {
+  LlamaFormatChatOptions format;
+  format.mMessages.AppendElement(LlamaChatMessage{"user"_ns, "."_ns});
+  format.mJsonSchema = aJsonSchema;
+  auto formatted = aBackend->FormatChat(format);
+  if (formatted.isErr()) {
+    return Err(formatted.unwrapErr());
+  }
+  LlamaFormattedChat chat = formatted.unwrap();
   LlamaChatOptions options;
-  options.mPrompt = "."_ns;
+  options.mPrompt = chat.mPrompt;
+  options.mChat = std::move(chat.mChat);
   options.mMaxGeneratedTokens = 1;
   options.mSamplers = std::move(aSamplers);
   int32_t token = -1;
@@ -168,5 +206,42 @@ TEST(LlamaBackend, RejectsALogitBiasAfterAnotherSampler)
   ASSERT_TRUE(token.isErr());
   EXPECT_NE(token.inspectErr().mMessage.Find("logit bias must start"),
             kNotFound)
+      << token.inspectErr().mMessage.get();
+}
+
+TEST(LlamaBackend, RejectsAJsonSchemaWithANul)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  static const char kSchema[] = "{}\0{";
+  EXPECT_TRUE(GenerateWithSchema(
+                  backend, nsDependentCSubstring(kSchema, sizeof(kSchema) - 1))
+                  .isErr());
+}
+
+TEST(LlamaBackend, RejectsAJsonSchemaItCanOnlyPartlyEnforce)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  EXPECT_TRUE(GenerateWithSchema(backend,
+                                 R"({"type":"string","pattern":"^(?=a)b$"})"_ns)
+                  .isErr());
+}
+
+TEST(LlamaBackend, FailsWhenTheGrammarLeavesNoToken)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("reasoning.gguf");
+  ASSERT_TRUE(backend);
+  const float ban = -INFINITY;
+  nsTArray<LlamaSamplerConfig> samplers;
+  samplers.AppendElement(
+      LogitBias({{37, ban}, {35, ban}, {13, ban}, {12, ban}, {16, ban}}));
+  samplers.AppendElement(Sampler(LlamaSamplerType::Dist));
+  auto token = FirstToken(backend, std::move(samplers), R"({"const":"b"})"_ns);
+  ASSERT_TRUE(token.isErr())
+  << "sampled " << token.inspect();
+  EXPECT_NE(token.inspectErr().mMessage.Find("leave no token"), kNotFound)
+      << token.inspectErr().mMessage.get();
+  EXPECT_EQ(token.inspectErr().mMessage.Find("</think>"), kNotFound)
       << token.inspectErr().mMessage.get();
 }

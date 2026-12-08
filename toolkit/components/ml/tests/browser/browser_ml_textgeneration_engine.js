@@ -11,6 +11,10 @@ const { Progress } = ChromeUtils.importESModule(
   "chrome://global/content/ml/Utils.sys.mjs"
 );
 
+const { JsonSchema } = ChromeUtils.importESModule(
+  "resource://gre/modules/JsonSchema.sys.mjs"
+);
+
 add_task(async function test_engine_download_notifications() {
   const { cleanup } = await setup();
   const sandbox = sinon.createSandbox();
@@ -290,6 +294,166 @@ add_task(async function test_engine_chat_completion_request() {
   }
 });
 
+const BOUNDED_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "kind", "score"],
+  properties: {
+    id: { type: "string", format: "uuid" },
+    kind: { enum: ["note", "task", null] },
+    score: { type: "integer", minimum: -5, maximum: 120 },
+    done: { type: "boolean" },
+    tags: {
+      type: "array",
+      minItems: 1,
+      maxItems: 3,
+      items: { type: "string", format: "date" },
+    },
+  },
+};
+
+add_task(async function test_engine_json_schema_requires_a_schema() {
+  const { cleanup } = await setup();
+  let engine;
+  try {
+    engine = await createEngine({
+      ...TINYSTORIES_ENGINE_OPTIONS,
+      modelFile: "byte-fallback.gguf",
+      engineId: "hwi-json-schema-missing",
+    });
+    await Assert.rejects(
+      engine.run({
+        args: [{ role: "user", content: "x" }],
+        inferenceParams: {
+          max_completion_tokens: 8,
+          response_format: { type: "json_schema", json_schema: { name: "X" } },
+        },
+      }),
+      /schema/,
+      "A json_schema format without a schema rejects"
+    );
+  } finally {
+    await engine?.terminate();
+    await cleanup();
+  }
+});
+
+add_task(async function test_engine_response_format() {
+  const { cleanup } = await setup();
+  const args = [{ role: "user", content: "x" }];
+  const responseFormat = {
+    type: "json_schema",
+    json_schema: { name: "Bounded", strict: false, schema: BOUNDED_SCHEMA },
+  };
+  const validator = new JsonSchema.Validator(BOUNDED_SCHEMA);
+  const isValid = text => {
+    try {
+      return validator.validate(JSON.parse(text)).valid;
+    } catch {
+      return false;
+    }
+  };
+  let engine;
+  try {
+    engine = await createEngine({
+      ...TINYSTORIES_ENGINE_OPTIONS,
+      modelFile: "byte-fallback.gguf",
+      engineId: "hwi-response-format",
+    });
+
+    const free = await engine.run({
+      args,
+      inferenceParams: { temperature: 0, max_completion_tokens: 64 },
+    });
+    Assert.ok(
+      !isValid(free.finalOutput),
+      "The model does not follow the schema by itself"
+    );
+    const text = await engine.run({
+      args,
+      inferenceParams: {
+        temperature: 0,
+        max_completion_tokens: 64,
+        response_format: { type: "text" },
+      },
+    });
+    Assert.equal(
+      text.finalOutput,
+      free.finalOutput,
+      "A text format leaves the output alone"
+    );
+
+    const documents = new Set();
+    for (let run = 0; run < 24; run++) {
+      const result = await engine.run({
+        args,
+        inferenceParams: {
+          max_completion_tokens: 1024,
+          response_format: responseFormat,
+        },
+      });
+      Assert.equal(result.finishReason, "eos", "The document is complete");
+      Assert.ok(
+        isValid(result.finalOutput),
+        `Valid against the schema: ${result.finalOutput}`
+      );
+      documents.add(result.finalOutput);
+    }
+    Assert.greater(documents.size, 12, "The runs explored the schema");
+
+    const streamed = await collectGeneratedText(
+      engine.runWithGenerator({
+        args,
+        inferenceParams: {
+          max_completion_tokens: 1024,
+          response_format: responseFormat,
+        },
+      })
+    );
+    Assert.ok(isValid(streamed), `A streamed run is constrained: ${streamed}`);
+
+    const object = await engine.run({
+      args,
+      inferenceParams: {
+        temperature: 0,
+        max_completion_tokens: 8,
+        response_format: { type: "json_object" },
+      },
+    });
+    Assert.ok(
+      object.finalOutput.startsWith("{"),
+      `A json_object format opens an object: ${object.finalOutput}`
+    );
+
+    await Assert.rejects(
+      engine.run({
+        args,
+        inferenceParams: { response_format: { type: "grammar" } },
+      }),
+      /unsupported response_format type "grammar"/,
+      "An unknown format type rejects"
+    );
+    await Assert.rejects(
+      engine.run({
+        args,
+        inferenceParams: {
+          response_format: {
+            type: "json_schema",
+            json_schema: {
+              schema: { type: "string", maxLength: 5000 },
+            },
+          },
+        },
+      }),
+      /cannot use the grammar of the JSON schema/,
+      "A schema llama.cpp cannot use rejects"
+    );
+  } finally {
+    await engine?.terminate();
+    await cleanup();
+  }
+});
+
 add_task(async function test_engine_never_reasons() {
   const { cleanup } = await setup();
   const args = [{ role: "user", content: "x" }];
@@ -311,6 +475,17 @@ add_task(async function test_engine_never_reasons() {
       engine.runWithGenerator({ args, inferenceParams: { temperature: 0 } })
     );
     Assert.equal(streamed, "a", "The answer streams alone");
+    const constrained = await engine.run({
+      args,
+      inferenceParams: {
+        temperature: 0,
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: "Letter", schema: { const: "b" } },
+        },
+      },
+    });
+    Assert.equal(constrained.finalOutput, '"b"', "The format holds");
     await Assert.rejects(
       engine.run({ args, inferenceParams: { reasoning_effort: "low" } }),
       /unsupported reasoning_effort "low"/,

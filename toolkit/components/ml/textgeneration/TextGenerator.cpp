@@ -111,6 +111,7 @@ static GenerateRequest ToGenerateRequest(
   request.maxTokens() = aRequest.mMaxTokens;
   request.bufferLength() = aRequest.mBufferLength;
   request.stopOnEndOfGenerationTokens() = aRequest.mStopOnEndOfGenerationTokens;
+  request.jsonSchema() = aRequest.mJsonSchema;
   for (int32_t stopToken : aRequest.mStopTokens) {
     request.stopTokens().AppendElement(stopToken);
   }
@@ -309,6 +310,14 @@ already_AddRefed<Promise> TextGenerator::Generate(
   if (mGenerateInFlight) {
     promise->MaybeRejectWithInvalidStateError(
         "TextGenerator.generate: a generation is already in flight");
+    return promise.forget();
+  }
+  // After the document, the grammar allows only an end-of-generation token.
+  if (!aRequest.mJsonSchema.IsEmpty() &&
+      !aRequest.mStopOnEndOfGenerationTokens) {
+    promise->MaybeRejectWithTypeError(
+        "TextGenerator.generate: jsonSchema needs "
+        "stopOnEndOfGenerationTokens");
     return promise.forget();
   }
 
