@@ -6,8 +6,10 @@
 
 #include "LlamaChatCompletions.h"
 
+#include <cmath>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 
 #include "chat.h"
 #include "common.h"
@@ -37,9 +39,17 @@ Chat* ApplyChatTemplate(const common_chat_templates* aTemplates,
     inputs.messages.push_back(std::move(message));
   }
   inputs.add_generation_prompt = aRequest->mAddAssistant;
+  inputs.enable_thinking = false;
 
   auto chat = std::make_unique<Chat>();
   chat->mParams = common_chat_templates_apply(aTemplates, inputs);
+  const common_chat_params& params = chat->mParams;
+  if (!params.thinking_start_tag.empty() &&
+      string_ends_with(string_strip(params.prompt),
+                       params.thinking_start_tag)) {
+    throw std::invalid_argument(
+        "the chat template opens a thought, and thinking is off");
+  }
   return chat.release();
 }
 
@@ -61,8 +71,9 @@ static common_sampler_type ToCommonSamplerType(SamplerStep aStep) {
   throw std::invalid_argument("unknown sampler step");
 }
 
-common_sampler* CreateSampler(const llama_model* aModel,
+common_sampler* CreateSampler(const llama_model* aModel, const Chat* aChat,
                               const SamplerSettings* aSettings) {
+  const llama_vocab* vocab = llama_model_get_vocab(aModel);
   common_params_sampling params;
   params.seed = aSettings->mSeed;
   params.top_k = aSettings->mTopK;
@@ -75,6 +86,18 @@ common_sampler* CreateSampler(const llama_model* aModel,
   }
   params.logit_bias.assign(aSettings->mLogitBias,
                            aSettings->mLogitBias + aSettings->mLogitBiasCount);
+
+  if (aChat) {
+    const common_chat_params& chat = aChat->mParams;
+    std::vector<llama_token> thinking =
+        common_tokenize(vocab, chat.thinking_start_tag, false, true);
+    if (thinking.size() == 1 ||
+        (!thinking.empty() &&
+         llama_vocab_get_attr(vocab, thinking[0]) &
+             (LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED))) {
+      params.logit_bias.push_back({thinking[0], -INFINITY});
+    }
+  }
 
   common_sampler* sampler = common_sampler_init(aModel, params);
   if (!sampler) {

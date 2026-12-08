@@ -55,7 +55,7 @@ struct SamplerSettings {
   size_t mLogitBiasCount;
 };
 
-common_sampler* CreateSampler(const llama_model* aModel,
+common_sampler* CreateSampler(const llama_model* aModel, const Chat* aChat,
                               const SamplerSettings* aSettings);
 
 void DestroySampler(common_sampler* aSampler);

@@ -68,7 +68,8 @@ using llama::SamplerSettings;
   X(void, DestroyChat, (Chat * chat))                                     \
   X(const char*, ChatPrompt, (const Chat* chat))                          \
   X(common_sampler*, CreateSampler,                                       \
-    (const llama_model* model, const SamplerSettings* settings))          \
+    (const llama_model* model, const Chat* chat,                          \
+     const SamplerSettings* settings))                                    \
   X(void, DestroySampler, (common_sampler * sampler))                     \
   X(llama_token, SampleAndAccept,                                         \
     (common_sampler * sampler, struct llama_context * ctx))               \

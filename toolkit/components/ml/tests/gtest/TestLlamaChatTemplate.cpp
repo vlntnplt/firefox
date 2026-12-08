@@ -31,13 +31,13 @@ TEST(LlamaChatTemplate, RunsTheTemplateOfTheModel)
   LlamaFormatChatOptions options = Chat();
   auto prompt = backend->FormatChat(options);
   ASSERT_TRUE(prompt.isOk());
-  EXPECT_EQ(prompt.unwrap(),
-            nsCString(turns + "<|im_start|>assistant\n<think>"_ns));
+  EXPECT_EQ(prompt.unwrap().mPrompt,
+            nsCString(turns + "<|im_start|>assistant\n<think></think>"_ns));
 
   options.mAddAssistant = false;
   prompt = backend->FormatChat(options);
   ASSERT_TRUE(prompt.isOk());
-  EXPECT_EQ(prompt.unwrap(), turns);
+  EXPECT_EQ(prompt.unwrap().mPrompt, turns);
 }
 
 TEST(LlamaChatTemplate, FallsBackToChatML)
@@ -46,7 +46,7 @@ TEST(LlamaChatTemplate, FallsBackToChatML)
   ASSERT_TRUE(backend);
   auto prompt = backend->FormatChat(Chat());
   ASSERT_TRUE(prompt.isOk());
-  EXPECT_EQ(prompt.unwrap(),
+  EXPECT_EQ(prompt.unwrap().mPrompt,
             "<|im_start|>system\nInstructions<|im_end|>\n"
             "<|im_start|>user\nQuestion<|im_end|>\n"
             "<|im_start|>assistant\n"_ns);

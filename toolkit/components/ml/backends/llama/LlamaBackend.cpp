@@ -75,6 +75,14 @@ void LlamaBackend::CommonSamplerDeleter::operator()(
   }
 }
 
+void LlamaChatDeleter::operator()(Chat* aChat) const {
+  if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
+    if (lib->fallible.DestroyChat) {
+      lib->DestroyChat(aChat);
+    }
+  }
+}
+
 #define LOGD(fmt, ...) \
   MOZ_LOG_FMT(gLlamaBackendLog, LogLevel::Debug, fmt, ##__VA_ARGS__)
 
@@ -434,7 +442,7 @@ LlamaBackend::ContextResult LlamaBackend::CreateContext(int aNumContext) {
   return ctx;
 }
 
-ChatMessageResult LlamaBackend::FormatChat(
+FormattedChatResult LlamaBackend::FormatChat(
     const LlamaFormatChatOptions& aOptions) {
   LOGV("Entered {}", __PRETTY_FUNCTION__);
 
@@ -444,7 +452,7 @@ ChatMessageResult LlamaBackend::FormatChat(
     auto msg = nsFmtCString("{}: Model not loaded when trying to format chat",
                             __PRETTY_FUNCTION__);
     LOGE("{}", msg);
-    return ChatMessageResult(Error{std::move(msg)});
+    return FormattedChatResult(Error{std::move(msg)});
   }
 
   if (!mChatTemplates) {
@@ -454,7 +462,7 @@ ChatMessageResult LlamaBackend::FormatChat(
       auto msg = nsFmtCString("{}: failed to read the chat template{}",
                               __PRETTY_FUNCTION__, ErrorOrEmpty(templates));
       LOGE("{}", msg);
-      return ChatMessageResult(Error{std::move(msg)});
+      return FormattedChatResult(Error{std::move(msg)});
     }
   }
 
@@ -474,23 +482,24 @@ ChatMessageResult LlamaBackend::FormatChat(
                       aOptions.mAddAssistant};
   auto applied =
       mLib->fallible.ApplyChatTemplate(mChatTemplates.get(), &request);
-  Chat* chat = applied.isOk() ? *applied : nullptr;
+  LlamaChatUPtr chat(applied.isOk() ? *applied : nullptr);
   if (!chat) {
     auto msg = nsFmtCString("{}: failed to apply the chat template{}",
                             __PRETTY_FUNCTION__, ErrorOrEmpty(applied));
     LOGE("{}", msg);
-    return ChatMessageResult(Error{std::move(msg)});
+    return FormattedChatResult(Error{std::move(msg)});
   }
-  nsCString formatted(mLib->ChatPrompt(chat));
-  mLib->DestroyChat(chat);
+  LlamaFormattedChat formatted;
+  formatted.mPrompt = mLib->ChatPrompt(chat.get());
+  formatted.mChat = std::move(chat);
 
   LOGD("{}: Successfully formatted chat", __PRETTY_FUNCTION__);
 
-  return ChatMessageResult(std::move(formatted));
+  return FormattedChatResult(std::move(formatted));
 }
 
 LlamaBackend::SamplerResult LlamaBackend::InitializeSampler(
-    const nsTArray<LlamaSamplerConfig>& aSamplers) {
+    const nsTArray<LlamaSamplerConfig>& aSamplers, const Chat* aChat) {
   auto fail = [&](const nsACString& aReason) {
     auto msg = nsFmtCString("{}: {} {}", __PRETTY_FUNCTION__, aReason,
                             mModelGeneralName);
@@ -562,7 +571,7 @@ LlamaBackend::SamplerResult LlamaBackend::InitializeSampler(
   settings.mSteps = steps.Elements();
   settings.mStepCount = steps.Length();
 
-  auto created = mLib->fallible.CreateSampler(mModel.get(), &settings);
+  auto created = mLib->fallible.CreateSampler(mModel.get(), aChat, &settings);
   CommonSamplerUPtr sampler(created.isOk() ? *created : nullptr);
   if (!sampler) {
     return fail(
@@ -623,7 +632,8 @@ ResultStatus LlamaBackend::Generate(
   const int32_t seqLen =
       std::min(aOptions.mMaxGeneratedTokens, MaxGeneratedTokens());
 
-  auto samplerResult = InitializeSampler(aOptions.mSamplers);
+  Chat* chat = aOptions.mChat.get();
+  auto samplerResult = InitializeSampler(aOptions.mSamplers, chat);
   if (samplerResult.isErr()) {
     return mozilla::Err(samplerResult.unwrapErr());
   }

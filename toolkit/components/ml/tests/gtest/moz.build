@@ -11,6 +11,7 @@ SOURCES += [
     "TestHWInferenceProcess.cpp",
     "TestLlamaBackend.cpp",
     "TestLlamaChatTemplate.cpp",
+    "TestLlamaReasoning.cpp",
     "TestTextGeneration.cpp",
 ]
 
@@ -24,6 +25,8 @@ LOCAL_INCLUDES += [
 ]
 
 TEST_HARNESS_FILES.gtest += [
+    "../browser/data/Mozilla/test-llama/main/gemma4.gguf",
+    "../browser/data/Mozilla/test-llama/main/open-thought.gguf",
     "../browser/data/Mozilla/test-llama/main/reasoning.gguf",
     "../browser/data/Mozilla/test-llama/main/TinyStories-656K.Q8_0.gguf",
 ]

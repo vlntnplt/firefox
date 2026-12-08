@@ -41,6 +41,7 @@ using llama::LlamaChatOptions;
 using llama::LlamaChatPhase;
 using llama::LlamaChatResponse;
 using llama::LlamaFormatChatOptions;
+using llama::LlamaFormattedChat;
 using llama::LlamaKVCacheDtype;
 using llama::LlamaModelOptions;
 using llama::LlamaSamplerConfig;
@@ -146,9 +147,10 @@ static uint32_t EffectiveMaxTokens(const GenerateRequest& aRequest) {
 
 static LlamaChatOptions ToLlamaChatOptions(const GenerateRequest& aRequest,
                                            uint32_t aMaxTokens,
-                                           nsCString&& aFormattedPrompt) {
+                                           LlamaFormattedChat&& aChat) {
   LlamaChatOptions options;
-  options.mPrompt = std::move(aFormattedPrompt);
+  options.mPrompt = std::move(aChat.mPrompt);
+  options.mChat = std::move(aChat.mChat);
   options.mMaxGeneratedTokens = static_cast<int32_t>(aMaxTokens);
   options.mStopOnEndOfGenerationTokens = aRequest.stopOnEndOfGenerationTokens();
   for (int32_t stopToken : aRequest.stopTokens()) {
@@ -239,12 +241,12 @@ class TextGenerationChild::Generation {
       return;
     }
 
-    nsCString prompt = formatted.unwrap();
-    mPromptCodePoints = CountCodePoints(prompt);
+    LlamaFormattedChat chat = formatted.unwrap();
+    mPromptCodePoints = CountCodePoints(chat.mPrompt);
 
     mGenerateStart = TimeStamp::Now();
     auto status = mChild->mBackend->Generate(
-        ToLlamaChatOptions(mRequest, mMaxTokens, std::move(prompt)),
+        ToLlamaChatOptions(mRequest, mMaxTokens, std::move(chat)),
         [self = RefPtr{this}](const LlamaChatResponse& aChunk) {
           return self->HandleChunk(aChunk);
         },

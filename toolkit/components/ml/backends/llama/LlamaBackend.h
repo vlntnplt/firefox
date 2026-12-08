@@ -23,7 +23,18 @@ struct Error {
   nsCString mMessage;
 };
 
-using ChatMessageResult = mozilla::Result<nsCString, Error>;
+struct LlamaChatDeleter {
+  void operator()(Chat* aChat) const;
+};
+
+using LlamaChatUPtr = mozilla::UniquePtr<Chat, LlamaChatDeleter>;
+
+struct LlamaFormattedChat {
+  nsCString mPrompt;
+  LlamaChatUPtr mChat;
+};
+
+using FormattedChatResult = mozilla::Result<LlamaFormattedChat, Error>;
 using ResultStatus = mozilla::Result<mozilla::Ok, Error>;
 
 struct LlamaChatMessage {
@@ -105,6 +116,7 @@ struct LlamaChatOptions {
   int32_t mMaxGeneratedTokens = 512;
   bool mStopOnEndOfGenerationTokens = true;
   nsTArray<int32_t> mStopTokens;
+  LlamaChatUPtr mChat;
   bool mAddBosAndEos = true;
   bool mParseSpecialTokens = true;
   int32_t mMaxCharsPerToken = 256;
@@ -156,7 +168,7 @@ class LlamaBackend {
 
   // Converts structured chat messages into a flat prompt string.
   // Useful for models expecting a plain-text prompt.
-  ChatMessageResult FormatChat(const LlamaFormatChatOptions& aOptions);
+  FormattedChatResult FormatChat(const LlamaFormatChatOptions& aOptions);
 
   // Generates a sequence of tokens using the current model/context.
   // Calls `aTokenCallback` with each token; supports early termination via
@@ -216,8 +228,8 @@ class LlamaBackend {
   ~LlamaBackend();
 
  private:
-  SamplerResult InitializeSampler(
-      const nsTArray<LlamaSamplerConfig>& aSamplers);
+  SamplerResult InitializeSampler(const nsTArray<LlamaSamplerConfig>& aSamplers,
+                                  const Chat* aChat);
 
   // Loads on the first device matching aOptions.mPlacement that takes the
   // model.
