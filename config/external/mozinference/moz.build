@@ -13,6 +13,7 @@ SHARED_LIBRARY_NAME = "mozinference"
 SYMBOLS_FILE = "mozinference.symbols"
 
 SOURCES += [
+    "/toolkit/components/ml/backends/llama/LlamaChatCompletions.cpp",
     "/toolkit/components/ml/backends/llama/LlamaCommonLog.cpp",
     "/toolkit/components/ml/backends/mozinference/MozInferenceExceptionGuard.cpp",
 ]
@@ -35,6 +36,12 @@ if CONFIG["CC_TYPE"] == "clang-cl":
     CXXFLAGS += ["/EHs", "/GR"]
 else:
     CXXFLAGS += ["-fexceptions", "-frtti"]
+
+# libcommon's headers trigger these warnings.
+SOURCES["/toolkit/components/ml/backends/llama/LlamaChatCompletions.cpp"].flags += [
+    "-Wno-unused-function",
+    "-Wno-constant-conversion",
+]
 
 # Gecko defines _HAS_EXCEPTIONS=0, which makes MSVC's STL abort instead of throw.
 if CONFIG["OS_TARGET"] == "WINNT":

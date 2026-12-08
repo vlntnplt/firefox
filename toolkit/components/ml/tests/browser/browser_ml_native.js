@@ -134,17 +134,16 @@ async function llama_works({
 
     const samplers = [
       {
+        type: "logit-bias",
+        logitBias: [{ token: 5, bias: -1000 }],
+      },
+      {
         type: "top-k",
         topK: 3,
       },
       {
         type: "top-p",
         topP: 0.95,
-      },
-
-      {
-        type: "logit-bias",
-        logitBias: [{ token: 5, bias: -1000 }],
       },
 
       {
@@ -246,17 +245,16 @@ async function llama_fails_with_wrong_samplers() {
 
     const samplers = [
       {
+        type: "logit-bias",
+        logitBias: [{ token: 5, bias: -1000 }],
+      },
+      {
         type: "top-k",
         topK: 3,
       },
       {
         type: "top-p",
         topP: 0.95,
-      },
-
-      {
-        type: "logit-bias",
-        logitBias: [{ token: 5, bias: -1000 }],
       },
 
       {
