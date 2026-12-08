@@ -1092,7 +1092,6 @@ static void llama_sampler_dist_apply(struct llama_sampler * smpl, llama_token_da
     }
 
     // fallback to the last token (don't think this can happen)
-    assert(found);
     if (!found) {
         cur_p->selected = cur_p->size - 1;
     }

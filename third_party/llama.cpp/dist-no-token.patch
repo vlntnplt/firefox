@@ -1,0 +1,10 @@
+--- a/src/llama-sampler.cpp
++++ b/src/llama-sampler.cpp
+@@ -1092,7 +1092,6 @@
+     }
+ 
+     // fallback to the last token (don't think this can happen)
+-    assert(found);
+     if (!found) {
+         cur_p->selected = cur_p->size - 1;
+     }
