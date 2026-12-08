@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include "LlamaTestUtils.h"
 #include "gtest/gtest.h"
 #include "mozilla/RefPtr.h"
 #include "mozilla/ScopeExit.h"
@@ -10,6 +11,8 @@
 #include "nsTArray.h"
 
 #include <stdio.h>
+
+#include <initializer_list>
 
 using namespace mozilla;
 using namespace mozilla::llama;
@@ -113,4 +116,57 @@ TEST(LlamaBackend, CatchesWhatLlamaThrows)
   auto again = toPiece(1);
   ASSERT_TRUE(again.isOk());
   EXPECT_GT(*again, 0);
+}
+
+static LlamaSamplerConfig Sampler(LlamaSamplerType aType) {
+  LlamaSamplerConfig config;
+  config.mType = aType;
+  return config;
+}
+
+static LlamaSamplerConfig LogitBias(
+    std::initializer_list<llama_logit_bias> aBias) {
+  LlamaSamplerConfig config = Sampler(LlamaSamplerType::LogitBias);
+  config.mLogitBias.AppendElements(aBias.begin(), aBias.size());
+  return config;
+}
+
+static Result<int32_t, Error> FirstToken(
+    LlamaBackend* aBackend, nsTArray<LlamaSamplerConfig>&& aSamplers) {
+  LlamaChatOptions options;
+  options.mPrompt = "."_ns;
+  options.mMaxGeneratedTokens = 1;
+  options.mSamplers = std::move(aSamplers);
+  int32_t token = -1;
+  auto result = aBackend->Generate(
+      options,
+      [&](const LlamaChatResponse& aResponse) -> ResultStatus {
+        if (aResponse.mPhase == LlamaChatPhase::Generation &&
+            !aResponse.mTokens.IsEmpty()) {
+          token = aResponse.mTokens[0];
+        }
+        return Ok();
+      },
+      [] { return false; });
+  if (result.isErr()) {
+    return Err(result.unwrapErr());
+  }
+  return token;
+}
+
+TEST(LlamaBackend, RejectsALogitBiasAfterAnotherSampler)
+{
+  RefPtr<LlamaBackend> backend = LoadLlamaBackend("TinyStories-656K.Q8_0.gguf");
+  ASSERT_TRUE(backend);
+  LlamaSamplerConfig topK = Sampler(LlamaSamplerType::TopK);
+  topK.mTopK = 1;
+  nsTArray<LlamaSamplerConfig> samplers;
+  samplers.AppendElement(std::move(topK));
+  samplers.AppendElement(LogitBias({{5, 1000.0f}}));
+  samplers.AppendElement(Sampler(LlamaSamplerType::Dist));
+  auto token = FirstToken(backend, std::move(samplers));
+  ASSERT_TRUE(token.isErr());
+  EXPECT_NE(token.inspectErr().mMessage.Find("logit bias must start"),
+            kNotFound)
+      << token.inspectErr().mMessage.get();
 }

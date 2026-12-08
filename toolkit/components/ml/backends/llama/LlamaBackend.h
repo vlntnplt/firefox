@@ -191,8 +191,12 @@ class LlamaBackend {
     void operator()(llama_context* aCtx) const;
   };
 
-  struct LlamaSamplerDeleter {
-    void operator()(llama_sampler* aSmpl) const;
+  struct LlamaChatTemplatesDeleter {
+    void operator()(common_chat_templates* aTemplates) const;
+  };
+
+  struct CommonSamplerDeleter {
+    void operator()(common_sampler* aSampler) const;
   };
 
   // Smart pointer types for safe resource cleanup
@@ -201,11 +205,10 @@ class LlamaBackend {
   using LlamaModelUPtr = mozilla::UniquePtr<llama_model, LlamaModelDeleter>;
   using LlamaContextUPtr =
       mozilla::UniquePtr<llama_context, LlamaContextDeleter>;
-  using LlamaSamplerUPtr =
-      mozilla::UniquePtr<llama_sampler, LlamaSamplerDeleter>;
+  using CommonSamplerUPtr =
+      mozilla::UniquePtr<common_sampler, CommonSamplerDeleter>;
 
-  // sampler result alias
-  using SamplerResult = mozilla::Result<LlamaSamplerUPtr, Error>;
+  using SamplerResult = mozilla::Result<CommonSamplerUPtr, Error>;
   using ContextResult = mozilla::Result<LlamaContextUPtr, Error>;
 
   // Protected because RefPtr requires a non-public destructor
@@ -213,8 +216,8 @@ class LlamaBackend {
   ~LlamaBackend();
 
  private:
-  SamplerResult InitializeSampler(const nsTArray<LlamaSamplerConfig>& aSamplers,
-                                  const llama_vocab* vocab);
+  SamplerResult InitializeSampler(
+      const nsTArray<LlamaSamplerConfig>& aSamplers);
 
   // Loads on the first device matching aOptions.mPlacement that takes the
   // model.
@@ -229,6 +232,8 @@ class LlamaBackend {
 
   // Holds the model data. Initialized once & reused across generation sessions.
   LlamaModelUPtr mModel;
+  mozilla::UniquePtr<common_chat_templates, LlamaChatTemplatesDeleter>
+      mChatTemplates;
 
   // Threadpool used for processing single tokens, usually during decoding.
   // Initialized with the model & reused across generation sessions.

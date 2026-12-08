@@ -45,6 +45,7 @@ struct Guarded<Function> {
 }  // namespace
 
 void MozInferenceLink(mozilla::mozinference::MozInferenceLib* aLib) {
+  using namespace mozilla::llama;
 #define GUARD_FUNCTION(ret, name, params) \
   aLib->fallible.name = &Guarded<&name>::Call;
   MOZINFERENCE_FUNCTION_LIST(GUARD_FUNCTION)

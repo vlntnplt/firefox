@@ -57,10 +57,20 @@ void LlamaBackend::LlamaContextDeleter::operator()(llama_context* aCtx) const {
   }
 }
 
-void LlamaBackend::LlamaSamplerDeleter::operator()(llama_sampler* aSmpl) const {
+void LlamaBackend::LlamaChatTemplatesDeleter::operator()(
+    common_chat_templates* aTemplates) const {
   if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
-    if (lib->fallible.llama_sampler_free) {
-      lib->llama_sampler_free(aSmpl);
+    if (lib->fallible.DestroyChatTemplates) {
+      lib->DestroyChatTemplates(aTemplates);
+    }
+  }
+}
+
+void LlamaBackend::CommonSamplerDeleter::operator()(
+    common_sampler* aSampler) const {
+  if (auto* lib = mozinference::MozInferenceRuntimeLinker::Get()) {
+    if (lib->fallible.DestroySampler) {
+      lib->DestroySampler(aSampler);
     }
   }
 }
@@ -243,6 +253,8 @@ ResultStatus LlamaBackend::LoadOnFirstDevice(const LlamaModelOptions& aOptions,
     aParams.n_gpu_layers = cpu ? kNoGpuLayers : kAllGpuLayers;
     rewind(aFp);
     const TimeStamp loadStart = TimeStamp::Now();
+    // The templates come from the model.
+    mChatTemplates = nullptr;
     auto model = mLib->fallible.llama_model_load_from_file_handle(aFp, aParams);
     mModel.reset(model.isOk() ? *model : nullptr);
     PROFILER_MARKER(
@@ -435,6 +447,17 @@ ChatMessageResult LlamaBackend::FormatChat(
     return ChatMessageResult(Error{std::move(msg)});
   }
 
+  if (!mChatTemplates) {
+    auto templates = mLib->fallible.CreateChatTemplates(mModel.get());
+    mChatTemplates.reset(templates.isOk() ? *templates : nullptr);
+    if (!mChatTemplates) {
+      auto msg = nsFmtCString("{}: failed to read the chat template{}",
+                              __PRETTY_FUNCTION__, ErrorOrEmpty(templates));
+      LOGE("{}", msg);
+      return ChatMessageResult(Error{std::move(msg)});
+    }
+  }
+
   nsTArray<llama_chat_message> chatMessages;
   chatMessages.SetCapacity(aOptions.mMessages.Length());
   for (const auto& msg : aOptions.mMessages) {
@@ -447,51 +470,19 @@ ChatMessageResult LlamaBackend::FormatChat(
         llama_chat_message{msg.mRole.get(), msg.mContent.get()});
   }
 
-  // This returns a pointer to a template string stored inside mModel.
-  // Since we own mModel, the pointer remains valid throughout this function.
-  const char* tmpl =
-      mLib->llama_model_chat_template(mModel.get(), /* name */ nullptr);
-
-  int32_t numCharInMessages = 0;
-  for (const auto& msg : aOptions.mMessages) {
-    numCharInMessages += msg.mRole.Length() + msg.mContent.Length();
-  }
-  numCharInMessages *= 2;
-  LOGD("{}: Estimated number of chars {}, for the formatted message {}",
-       numCharInMessages, __PRETTY_FUNCTION__, mModelGeneralName);
-
-  // Preallocate buffer based on rough estimate
-  nsCString formatted;
-  formatted.SetLength(numCharInMessages);
-
-  // llama_chat_apply_template does not retain any of the pointers passed to it.
-  // All data must remain valid only during the call.
-  int32_t chatTemplateLength = mLib->llama_chat_apply_template(
-      tmpl, chatMessages.Elements(), chatMessages.Length(),
-      aOptions.mAddAssistant, formatted.BeginWriting(), formatted.Length());
-
-  if (chatTemplateLength < 0) {
-    auto msg = nsFmtCString("{}: failed to apply the chat template",
-                            __PRETTY_FUNCTION__);
+  ChatRequest request{chatMessages.Elements(), chatMessages.Length(),
+                      aOptions.mAddAssistant};
+  auto applied =
+      mLib->fallible.ApplyChatTemplate(mChatTemplates.get(), &request);
+  Chat* chat = applied.isOk() ? *applied : nullptr;
+  if (!chat) {
+    auto msg = nsFmtCString("{}: failed to apply the chat template{}",
+                            __PRETTY_FUNCTION__, ErrorOrEmpty(applied));
     LOGE("{}", msg);
     return ChatMessageResult(Error{std::move(msg)});
   }
-
-  // Retry if the estimated buffer size was too small
-  if (mozilla::AssertedCast<size_t>(chatTemplateLength) > formatted.Length()) {
-    LOGD(
-        "{}: Wrong estimate for format chat. Retrying with the correct value "
-        "{}, {}",
-        __PRETTY_FUNCTION__, chatTemplateLength, mModelGeneralName);
-
-    formatted.SetLength(chatTemplateLength);
-    chatTemplateLength = mLib->llama_chat_apply_template(
-        tmpl, chatMessages.Elements(), chatMessages.Length(),
-        aOptions.mAddAssistant, formatted.BeginWriting(), formatted.Length());
-  }
-
-  // Trim to actual size returned by llama
-  formatted.SetLength(chatTemplateLength);
+  nsCString formatted(mLib->ChatPrompt(chat));
+  mLib->DestroyChat(chat);
 
   LOGD("{}: Successfully formatted chat", __PRETTY_FUNCTION__);
 
@@ -499,93 +490,85 @@ ChatMessageResult LlamaBackend::FormatChat(
 }
 
 LlamaBackend::SamplerResult LlamaBackend::InitializeSampler(
-    const nsTArray<LlamaSamplerConfig>& aSamplers, const llama_vocab* vocab) {
-  LOGV("Entered {}", __PRETTY_FUNCTION__);
-
-  MOZ_ASSERT(mLib, "No shared library pointer in InitializeSampler, fix this");
-
-  // initialize the sampler. We own the pointer returned by
-  // llama_sampler_chain_init. sampler_element pointer are added to sampler by
-  // llama_sampler_chain_add and we need to delete them
-
-  auto fail = [&](const nsCString& aException) {
-    auto msg = nsFmtCString("{}: failed to create the sampler chain {}{}",
-                            __PRETTY_FUNCTION__, mModelGeneralName, aException);
+    const nsTArray<LlamaSamplerConfig>& aSamplers) {
+  auto fail = [&](const nsACString& aReason) {
+    auto msg = nsFmtCString("{}: {} {}", __PRETTY_FUNCTION__, aReason,
+                            mModelGeneralName);
     LOGE("{}", msg);
     return SamplerResult(Error{std::move(msg)});
   };
-  auto chain = mLib->fallible.llama_sampler_chain_init(
-      mLib->llama_sampler_chain_default_params());
-  LlamaSamplerUPtr sampler(chain.isOk() ? *chain : nullptr);
-  if (!sampler) {
-    return fail(ErrorOrEmpty(chain));
-  }
-  auto add = [&](mozinference::MozInferenceResult<llama_sampler*> aElement)
-      -> Maybe<nsCString> {
-    LlamaSamplerUPtr element(aElement.isOk() ? *aElement : nullptr);
-    if (!element) {
-      return Some(ErrorOrEmpty(aElement));
-    }
-    auto added =
-        mLib->fallible.llama_sampler_chain_add(sampler.get(), element.get());
-    if (added.isErr()) {
-      return Some(ErrorOrEmpty(added));
-    }
-    (void)element.release();
-    return Nothing();
-  };
 
+  LlamaSamplerConfig defaults;
+  SamplerSettings settings{};
+  settings.mTopK = defaults.mTopK;
+  settings.mTopP = defaults.mTopP;
+  settings.mMinKeep = defaults.mMinKeep;
+  settings.mTemp = defaults.mTemp;
+  settings.mSeed = defaults.mSeed;
+
+  nsTArray<SamplerStep> steps;
+  auto addStep = [&](SamplerStep aStep) {
+    if (steps.Contains(aStep)) {
+      return false;
+    }
+    steps.AppendElement(aStep);
+    return true;
+  };
   // Default to greedy decoding when no samplers are specified.
   // This is a standard inference strategy that requires no tuning
   // and produces deterministic outputs. Often use for Summarization, QA and
   // RAG.
   if (aSamplers.IsEmpty()) {
-    if (Maybe<nsCString> failure =
-            add(mLib->fallible.llama_sampler_init_greedy())) {
-      return fail(*failure);
-    }
+    addStep(SamplerStep::Temperature);
+    settings.mTemp = 0.0f;
+  } else if (aSamplers.LastElement().mType != LlamaSamplerType::Dist) {
+    return fail("the sampler chain must end with dist"_ns);
   }
-
-  auto n_vocab = mLib->llama_vocab_n_tokens(vocab);
-
-  for (const auto& samplerConfig : aSamplers) {
-    mozinference::MozInferenceResult<llama_sampler*> samplerElement = nullptr;
-
-    switch (samplerConfig.mType) {
-      case LlamaSamplerType::Temperature:
-        samplerElement =
-            mLib->fallible.llama_sampler_init_temp(samplerConfig.mTemp);
-        break;
-
-      case LlamaSamplerType::Dist:
-        samplerElement =
-            mLib->fallible.llama_sampler_init_dist(samplerConfig.mSeed);
-        break;
-
-      case LlamaSamplerType::TopK:
-        samplerElement =
-            mLib->fallible.llama_sampler_init_top_k(samplerConfig.mTopK);
-        break;
-
-      case LlamaSamplerType::TopP:
-        samplerElement = mLib->fallible.llama_sampler_init_top_p(
-            samplerConfig.mTopP, samplerConfig.mMinKeep);
-        break;
-
+  for (size_t i = 0; i < aSamplers.Length(); i++) {
+    const LlamaSamplerConfig& config = aSamplers[i];
+    bool added = true;
+    switch (config.mType) {
       case LlamaSamplerType::LogitBias:
-        samplerElement = mLib->fallible.llama_sampler_init_logit_bias(
-            n_vocab, samplerConfig.mLogitBias.Length(),
-            samplerConfig.mLogitBias.Elements());
+        if (i != 0) {
+          return fail("the logit bias must start the sampler chain"_ns);
+        }
+        settings.mLogitBias = config.mLogitBias.Elements();
+        settings.mLogitBiasCount = config.mLogitBias.Length();
+        break;
+      case LlamaSamplerType::TopK:
+        added = addStep(SamplerStep::TopK);
+        settings.mTopK = config.mTopK;
+        break;
+      case LlamaSamplerType::TopP:
+        added = addStep(SamplerStep::TopP);
+        settings.mTopP = config.mTopP;
+        settings.mMinKeep = config.mMinKeep;
+        break;
+      case LlamaSamplerType::Temperature:
+        added = addStep(SamplerStep::Temperature);
+        settings.mTemp = config.mTemp;
+        break;
+      case LlamaSamplerType::Dist:
+        if (i + 1 != aSamplers.Length()) {
+          return fail("dist must end the sampler chain"_ns);
+        }
+        settings.mSeed = config.mSeed;
         break;
     }
-
-    if (Maybe<nsCString> failure = add(samplerElement)) {
-      return fail(*failure);
+    if (!added) {
+      return fail("the sampler chain repeats a sampler"_ns);
     }
   }
+  settings.mSteps = steps.Elements();
+  settings.mStepCount = steps.Length();
 
-  LOGV("{} Sampler successfully initialized.", __PRETTY_FUNCTION__);
-  return SamplerResult(std::move(sampler));
+  auto created = mLib->fallible.CreateSampler(mModel.get(), &settings);
+  CommonSamplerUPtr sampler(created.isOk() ? *created : nullptr);
+  if (!sampler) {
+    return fail(
+        nsFmtCString("failed to create the sampler{}", ErrorOrEmpty(created)));
+  }
+  return sampler;
 }
 
 ResultStatus LlamaBackend::Generate(
@@ -611,15 +594,6 @@ ResultStatus LlamaBackend::Generate(
     LOGE("{}", msg);
     return mozilla::Err(Error{std::move(msg)});
   }
-
-  auto samplerResult = InitializeSampler(aOptions.mSamplers, vocab);
-
-  if (samplerResult.isErr()) {
-    LOGE("{}", samplerResult.inspectErr().mMessage);
-    return mozilla::Err(samplerResult.inspectErr());
-  }
-
-  auto sampler = samplerResult.unwrap();
 
   auto tokenize = [&](llama_token* aTokens, int32_t aMaxTokens) {
     return mLib->fallible.llama_tokenize(
@@ -648,6 +622,12 @@ ResultStatus LlamaBackend::Generate(
 
   const int32_t seqLen =
       std::min(aOptions.mMaxGeneratedTokens, MaxGeneratedTokens());
+
+  auto samplerResult = InitializeSampler(aOptions.mSamplers);
+  if (samplerResult.isErr()) {
+    return mozilla::Err(samplerResult.unwrapErr());
+  }
+  CommonSamplerUPtr sampler = samplerResult.unwrap();
 
   auto contextResult = CreateContext(nPromptTokens + seqLen);
   if (contextResult.isErr()) {
@@ -687,11 +667,6 @@ ResultStatus LlamaBackend::Generate(
 
   int32_t numGeneratedTokens = 0;
 
-  // To sample the next token, we need the logits corresponding to one of the
-  // previously generated tokens.
-  // Specifically, we use the logits of the most recently generated token
-  // (i.e., the last one).
-  const int32_t lastTokenLogitIndex = -1;
   bool promptProcessingDone = false;
 
   // The stop tokens are user inputs and could be very big.
@@ -738,8 +713,7 @@ ResultStatus LlamaBackend::Generate(
 
     LOGV("{}: Sampling the generated probabilities to generate next token {}",
          __PRETTY_FUNCTION__, mModelGeneralName);
-    auto sampled = mLib->fallible.llama_sampler_sample(sampler.get(), ctx.get(),
-                                                       lastTokenLogitIndex);
+    auto sampled = mLib->fallible.SampleAndAccept(sampler.get(), ctx.get());
     if (sampled.isErr()) {
       auto msg = nsFmtCString("{}: failed to sample {}{}", __PRETTY_FUNCTION__,
                               mModelGeneralName, ErrorOrEmpty(sampled));

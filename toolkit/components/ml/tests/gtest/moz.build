@@ -14,12 +14,17 @@ SOURCES += [
     "TestTextGeneration.cpp",
 ]
 
+SOURCE_HEADERS += [
+    "LlamaTestUtils.h",
+]
+
 LOCAL_INCLUDES += [
     "/third_party/llama.cpp/ggml/include",
     "/third_party/llama.cpp/include",
 ]
 
 TEST_HARNESS_FILES.gtest += [
+    "../browser/data/Mozilla/test-llama/main/reasoning.gguf",
     "../browser/data/Mozilla/test-llama/main/TinyStories-656K.Q8_0.gguf",
 ]
 
