@@ -325,7 +325,7 @@ ml-perf-native:
         env:
             MOZ_ML_BACKENDS: onnx-native
 
-ml-perf-embeddings-batch-native:
+ml-perf-embeddings-batch-native: &ml-perf-embeddings-batch
     description: Run contextual embeddings batch perf tests (native onnxruntime backend)
     treeherder:
         symbol: perftest(ml-perf-emb-batch-n)
@@ -346,6 +346,16 @@ ml-perf-embeddings-batch-native:
             --flavor mochitest
             --output $MOZ_FETCHES_DIR/../artifacts
             toolkit/components/ml/tests/browser/browser_ml_embeddings_batch_perf.js
+
+ml-perf-embeddings-batch-llama:
+    <<: *ml-perf-embeddings-batch
+    description: Run contextual embeddings batch perf tests (llama.cpp backend)
+    treeherder:
+        symbol: perftest(ml-perf-emb-batch-l)
+        tier: 2
+    worker:
+        env:
+            MOZ_ML_BACKENDS: llama.cpp
 
 speech-recognition-perf:
     fetches:
@@ -501,6 +511,16 @@ semantichistory-perf-native:
     worker:
         env:
             MOZ_ML_BACKENDS: onnx-native
+
+semantichistory-perf-llama:
+    <<: *semantichistory-perf
+    description: Run the semantic history search end-to-end performance test (llama.cpp backend)
+    treeherder:
+        symbol: perftest(semantichistory-l)
+        tier: 2
+    worker:
+        env:
+            MOZ_ML_BACKENDS: llama.cpp
 
 mlsuggest-perf-wasm: &mlsuggest-perf
     description: Run the ML-backed Firefox Suggest end-to-end performance test (wasm ONNX backend)

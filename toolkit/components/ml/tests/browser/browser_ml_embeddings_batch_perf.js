@@ -56,6 +56,14 @@ const QUERY_ITERATIONS = 30;
 const TYPING_GAP_MS = 150;
 const INDEXING_HEAD_START_MS = 10;
 
+add_setup(async function select_the_pinned_backend() {
+  if (Services.env.get("MOZ_ML_BACKENDS") === "llama.cpp") {
+    await SpecialPowers.pushPrefEnv({
+      set: [["browser.ml.embedGen.useLlamaCpp", true]],
+    });
+  }
+});
+
 /**
  * @param {number} tokens
  * @returns {string}
@@ -164,9 +172,14 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/** @returns {Promise<number>} */
-async function servingProcessCpuMs() {
-  const { cpuTime } = await getInferenceProcessInfo("inference");
+/**
+ * @param {EmbeddingsGenerator} generator
+ * @returns {Promise<number>}
+ */
+async function servingProcessCpuMs(generator) {
+  const { cpuTime } = await getInferenceProcessInfo(
+    generator.options.backend === "llama.cpp" ? "hwInference" : "inference"
+  );
   return cpuTime / 1e6;
 }
 
@@ -202,14 +215,15 @@ add_task(async function test_ml_embeddings_query_while_indexing() {
           await wait(INDEXING_HEAD_START_MS);
           Assert.ok(!indexed, "The query starts while the chunk is indexed");
         }
-        const cpuBefore = indexing ? 0 : await servingProcessCpuMs();
+        const cpuBefore = indexing ? 0 : await servingProcessCpuMs(generator);
         const start = ChromeUtils.now();
         await generator.embed(QUERY, { purpose: QUERY_PURPOSE });
         measurements.latency = ChromeUtils.now() - start;
         await chunkIndexed;
         await wait(TYPING_GAP_MS);
         if (!indexing) {
-          measurements["cpu-time"] = (await servingProcessCpuMs()) - cpuBefore;
+          measurements["cpu-time"] =
+            (await servingProcessCpuMs(generator)) - cpuBefore;
         }
         return measurements;
       },

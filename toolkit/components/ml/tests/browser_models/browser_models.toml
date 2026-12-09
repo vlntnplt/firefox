@@ -21,6 +21,12 @@ prefs = [
 
 environment = ["MOZ_ALLOW_EXTERNAL_ML_HUB=true"]
 
+["browser_ml_embeddings_events.js"]
+skip-if = [
+  "os == 'android'",
+  "verify",
+]
+
 ["browser_ml_embeddings_fidelity.js"]
 support-files = ["data/embeddings_reference.json"]
 skip-if = [

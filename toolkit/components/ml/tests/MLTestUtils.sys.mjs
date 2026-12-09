@@ -62,7 +62,7 @@ const EXTRA_RESPONSE_ARGS = {
  * @type {Map<string, {
  *   expectedOptions: Partial<PipelineOptions>,
  *   overrides: Partial<PipelineOptions>,
- *   resolve: (creation: EngineCreationInterception) => void,
+ *   resolve: (creation: EngineCreationInterception | null) => void,
  *   reject: (reason: unknown) => void,
  * }>}
  */
@@ -194,7 +194,7 @@ function createTextGenerationEngineWithInterception(
  *   Engine-creation options to assert against.
  * @param {Partial<PipelineOptions>} [config.overrides={}] - Engine-creation
  *   options to override.
- * @returns {Promise<EngineCreationInterception>} The observed creation.
+ * @returns {Promise<EngineCreationInterception | null>} The observed creation.
  */
 function interceptEngineCreation(
   featureId,
@@ -223,6 +223,23 @@ function interceptEngineCreation(
   });
 
   return promise;
+}
+
+/**
+ * @param {string} featureId
+ * @returns {void}
+ */
+function disarmEngineCreation(featureId) {
+  const interceptor = engineCreationInterceptors.get(featureId);
+  if (!interceptor) {
+    return;
+  }
+
+  engineCreationInterceptors.delete(featureId);
+  if (!engineCreationInterceptors.size) {
+    restoreEngineCreation();
+  }
+  interceptor.resolve(null);
 }
 
 /**
@@ -662,6 +679,7 @@ export const MLTestUtils = {
   MockLLMEngine,
 
   cleanupEngineCreationInterceptions,
+  disarmEngineCreation,
   interceptEngineCreation,
 
   /**

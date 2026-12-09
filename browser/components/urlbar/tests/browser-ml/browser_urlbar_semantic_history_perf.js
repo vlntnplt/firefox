@@ -254,9 +254,11 @@ async function searchOnce() {
 
 add_setup(async function () {
   UrlbarTestUtils.init(this);
-  await SpecialPowers.pushPrefEnv({
-    set: [["places.semanticHistory.featureGate", true]],
-  });
+  const prefs = [["places.semanticHistory.featureGate", true]];
+  if (Services.env.get("MOZ_ML_BACKENDS") === "llama.cpp") {
+    prefs.push(["browser.ml.embedGen.useLlamaCpp", true]);
+  }
+  await SpecialPowers.pushPrefEnv({ set: prefs });
 
   semanticManager = createSemanticManager();
   Assert.ok(

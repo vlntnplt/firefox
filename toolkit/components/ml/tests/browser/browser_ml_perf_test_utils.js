@@ -723,3 +723,174 @@ add_task(async function test_run_perf_scenario_observes_hwinference_engines() {
     createStub.restore();
   }
 });
+
+const ON_DEMAND_LOAD_MS = 50;
+
+/**
+ * Replaces GeckoAIService.embed with a call that loads on first use.
+ *
+ * @returns {{
+ *   run: () => Promise<object>,
+ *   unload: () => void,
+ *   restore: () => void,
+ * }}
+ */
+function stubOnDemandRuntime() {
+  const { GeckoAIService } = ChromeUtils.importESModule(
+    "moz-src:///toolkit/components/ml/GeckoAIService.sys.mjs"
+  );
+  let loaded = false;
+  const snapshot = { cpuTimeMs: 0, memoryBytes: 0 };
+  const embedStub = perfTestSinon
+    .stub(GeckoAIService, "embed")
+    .callsFake(async () => {
+      let load = null;
+      if (!loaded) {
+        loaded = true;
+        const start = ChromeUtils.now();
+        // eslint-disable-next-line mozilla/no-arbitrary-setTimeout
+        await new Promise(resolve => setTimeout(resolve, ON_DEMAND_LOAD_MS));
+        load = { durationMs: ChromeUtils.now() - start };
+      }
+      return {
+        embeddings: [],
+        load,
+        resources: { before: snapshot, after: snapshot },
+        deviceKind: "cpu",
+      };
+    });
+
+  return {
+    run: () => GeckoAIService.embed([], { featureId: "simple-text-embedder" }),
+    unload() {
+      loaded = false;
+    },
+    restore() {
+      Assert.equal(
+        GeckoAIService.embed,
+        embedStub,
+        "The service is no longer observed"
+      );
+      embedStub.restore();
+    },
+  };
+}
+
+/**
+ * @param {object} config
+ * @returns {Promise<Map<string, object>>}
+ */
+async function runAndCollect(config) {
+  let message;
+  MLPerfTestUtils.init({
+    Assert,
+    registerCleanupFunction,
+    info(value) {
+      message = value;
+    },
+  });
+  await MLPerfTestUtils.runPerfScenario(config);
+  const metrics = JSON.parse(message.replace("perfMetrics | ", ""));
+  return new Map(metrics.map(metric => [metric.name, metric]));
+}
+
+add_task(async function test_run_perf_scenario_reports_on_demand_loads() {
+  const runtime = stubOnDemandRuntime();
+
+  try {
+    const metrics = await runAndCollect({
+      metricPrefix: "TEST",
+      engines: [{ featureId: "simple-text-embedder" }],
+      async scenario() {
+        runtime.unload();
+        await runtime.run();
+        return {};
+      },
+      coldIterations: 0,
+      warmIterations: 0,
+      memoryIterations: 0,
+    });
+
+    Assert.greaterOrEqual(
+      metrics.get("TEST-engine-creation-time-first-use").value,
+      ON_DEMAND_LOAD_MS - 1,
+      "The load under the run is reported as engine creation"
+    );
+    Assert.less(
+      metrics.get("TEST-engine-run-time-first-use").value,
+      ON_DEMAND_LOAD_MS - 1,
+      "And is not part of the run"
+    );
+  } finally {
+    runtime.restore();
+  }
+});
+
+add_task(async function test_run_perf_scenario_reports_reloads_as_creation() {
+  const runtime = stubOnDemandRuntime();
+
+  try {
+    const metrics = await runAndCollect({
+      metricPrefix: "TEST",
+      engines: [{ featureId: "simple-text-embedder" }],
+      async scenario({ lifecycle }) {
+        if (lifecycle !== "warm") {
+          runtime.unload();
+        }
+        await runtime.run();
+        return {};
+      },
+      coldIterations: 2,
+      warmIterations: 0,
+      memoryIterations: 0,
+    });
+
+    const cold = metrics.get("TEST-engine-creation-time-cold");
+    Assert.equal(cold.values.length, 2, "Each cold sample reports a creation");
+    for (const value of cold.values) {
+      Assert.greaterOrEqual(
+        value,
+        ON_DEMAND_LOAD_MS - 1,
+        "Reloading the model is the cold creation"
+      );
+    }
+  } finally {
+    runtime.restore();
+  }
+});
+
+add_task(async function test_run_perf_scenario_leaves_out_engine_runs() {
+  const runtime = stubOnDemandRuntime();
+
+  try {
+    const metrics = await runAndCollect({
+      metricPrefix: "TEST",
+      engines: [{ featureId: "simple-text-embedder", expectedRuns: 2 }],
+      reportEngineRuns: false,
+      async scenario({ lifecycle }) {
+        if (lifecycle !== "warm") {
+          runtime.unload();
+        }
+        await Promise.all([runtime.run(), runtime.run()]);
+        return { latency: 1 };
+      },
+      measureFirstUse: false,
+      coldIterations: 0,
+      warmIterations: 2,
+      memoryIterations: 0,
+    });
+
+    Assert.deepEqual(
+      [...metrics.keys()],
+      ["TEST-latency-warm"],
+      "Only the scenario's own measurements are reported"
+    );
+    Assert.deepEqual(
+      metrics.get("TEST-latency-warm").values,
+      [1, 1],
+      "One per warm sample"
+    );
+  } finally {
+    runtime.restore();
+  }
+});

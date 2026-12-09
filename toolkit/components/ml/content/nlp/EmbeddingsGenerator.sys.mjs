@@ -38,6 +38,7 @@ XPCOMUtils.defineLazyServiceGetter(
 );
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  GeckoAIService: "moz-src:///toolkit/components/ml/GeckoAIService.sys.mjs",
   createEngine: "chrome://global/content/ml/EngineProcess.sys.mjs",
 });
 
@@ -67,6 +68,9 @@ const EMBEDDING_BACKEND_DEFAULTS = Object.freeze({
 // Pref that picks static vs contextual (i.e. transformer based) embeddings
 // for Places semantic history.
 const PREF_PLACES_EMBEDDING_TYPE = "places.semanticHistory.embeddingType";
+
+const PREF_CONTEXTUAL_LLAMA_CPP = "browser.ml.embedGen.useLlamaCpp";
+const PREF_MODEL_CACHE_TIMEOUT = "browser.ml.modelCacheTimeout";
 
 // Custom embedding size and model for ML driver support of testing new embeddings.
 const PREF_CONTEXTUAL_EMBEDDING_DIM = "browser.ml.embedGen.textEmbeddingSize";
@@ -127,6 +131,29 @@ const ENGINE_OPTIONS = new Map([
   ],
 ]);
 
+// The contextual embedder on llama.cpp, as GeckoAIService takes it. It stands
+// in for the "onnx" entry of ENGINE_OPTIONS behind PREF_CONTEXTUAL_LLAMA_CPP.
+const LLAMA_CPP_EMBEDDER = Object.freeze({
+  featureId: "simple-text-embedder",
+  model: Object.freeze({
+    id: "mozilla/all-minilm-l6-v2",
+    revision: "v1.0.0",
+    file: "all-MiniLM-L6-v2-Q8_0.gguf",
+  }),
+  numThreads: 2,
+  dimension: 384,
+});
+
+/**
+ * How long the service keeps what a call of the generator needed: as long as
+ * an engine is kept.
+ */
+function serviceTtlMs() {
+  const ttlMs = Services.prefs.getIntPref(PREF_MODEL_CACHE_TIMEOUT, 0);
+  const { maxTtlMs } = lazy.GeckoAIService;
+  return ttlMs < 0 ? maxTtlMs : Math.min(ttlMs, maxTtlMs);
+}
+
 /**
  * Resolve engine options for the given embedding type. Reads
  * `browser.ml.embedGen.*` dev prefs for the contextual path.
@@ -142,6 +169,23 @@ function resolveEngineOptions(embeddingType, embeddingSize) {
   const engineConfigId = EMBEDDING_BACKEND_DEFAULTS[embeddingType];
   if (!engineConfigId) {
     throw new TypeError(`Unknown embedding type ${embeddingType}`);
+  }
+  if (embeddingType === EMBEDDING_TYPE.CONTEXTUAL && useLlamaCpp()) {
+    const { featureId, model, numThreads, dimension } = LLAMA_CPP_EMBEDDER;
+    if ((embeddingSize ?? dimension) !== dimension) {
+      throw new TypeError(
+        `Unsupported contextual embedding size ${embeddingSize}`
+      );
+    }
+    return {
+      backend: "llama.cpp",
+      taskName: "feature-extraction",
+      featureId,
+      modelId: model.id,
+      embeddingDimension: dimension,
+      model,
+      numThreads,
+    };
   }
   const base = ENGINE_OPTIONS.get(engineConfigId);
   const options = { ...base, engineConfigId };
@@ -182,6 +226,14 @@ function resolveEngineOptions(embeddingType, embeddingSize) {
   return options;
 }
 
+function useLlamaCpp() {
+  return (
+    Services.prefs.getBoolPref(PREF_CONTEXTUAL_LLAMA_CPP, false) &&
+    AppConstants.platform !== "android" &&
+    lazy.mlUtils.canUseLlamaCpp()
+  );
+}
+
 /**
  * Returns true if user is on Mac or Windows as part of a best effort to not
  * use onnx-wasm for contextual (transformer based) embeddings.
@@ -219,7 +271,10 @@ export class EmbeddingsGeneratorFactory {
     // We make a best effort to not use onnx-wasm engine. There is no
     // reliable check without trying to use it. Our focus is Mac/Windows
     // for contextual embeddings until onnx-native has wider Linux adoption.
-    if (embeddingType !== EMBEDDING_TYPE.CONTEXTUAL || !isMacOrWindows()) {
+    if (
+      embeddingType !== EMBEDDING_TYPE.CONTEXTUAL ||
+      !(isMacOrWindows() || useLlamaCpp())
+    ) {
       embeddingType = EMBEDDING_TYPE.STATIC;
     }
     return embeddingType;
@@ -255,6 +310,20 @@ export class EmbeddingsGenerator {
   #engine = undefined;
   #promiseEngine;
   #embeddingSize;
+  /**
+   * The calls to GeckoAIService when the options name llama.cpp. Null on the
+   * other backends, which run on an engine.
+   *
+   * @type {{
+   *   ensure: () => Promise<void>,
+   *   embed: (
+   *     texts: string[],
+   *     options: { purpose: string, flowId?: string | symbol },
+   *     maxTokens?: number
+   *   ) => Promise<number[][]>,
+   * } | null}
+   */
+  #service = null;
   options;
 
   /**
@@ -267,6 +336,37 @@ export class EmbeddingsGenerator {
   constructor(resolvedOptions) {
     this.options = resolvedOptions;
     this.#embeddingSize = resolvedOptions.embeddingDimension;
+    if (resolvedOptions.backend === "llama.cpp") {
+      this.#service = {
+        ensure: async () => {
+          const { model, featureId } = this.options;
+          try {
+            await lazy.GeckoAIService.ensure(model, {
+              featureId,
+              ttlMs: serviceTtlMs(),
+            });
+          } catch (ex) {
+            lazy.console.error(`Unable to initialize the model. Error:` + ex);
+            throw new Error("Unable to initialize the ML engine.", {
+              cause: ex,
+            });
+          }
+        },
+        embed: async (texts, { purpose, flowId }, maxTokens) => {
+          const { model, featureId, numThreads } = this.options;
+          const { embeddings } = await lazy.GeckoAIService.embed(texts, {
+            model,
+            featureId,
+            numThreads,
+            purpose,
+            flowId,
+            maxTokens,
+            ttlMs: serviceTtlMs(),
+          });
+          return embeddings.map(embedding => Array.from(embedding));
+        },
+      };
+    }
   }
 
   /**
@@ -360,6 +460,10 @@ export class EmbeddingsGenerator {
    *   If the engine cannot be initialized.
    */
   async createEngineIfNotPresent() {
+    if (this.#service) {
+      await this.#service.ensure();
+      return;
+    }
     if (!this.#engine) {
       try {
         this.#engine = await lazy.createEngine(this.options);
@@ -377,7 +481,7 @@ export class EmbeddingsGenerator {
    * @returns {Promise<void>}
    */
   async shutdown() {
-    await this.#engine.terminate?.();
+    await this.#engine?.terminate?.();
   }
 
   /**
@@ -395,6 +499,9 @@ export class EmbeddingsGenerator {
     await this.ensureEngine();
     if (typeof text !== "string" || text.trim() === "") {
       throw new Error("Invalid input: text must be a non-empty string");
+    }
+    if (this.#service) {
+      return this.#service.embed([text], options);
     }
     const request = {
       args: [text],
@@ -432,6 +539,9 @@ export class EmbeddingsGenerator {
     if (texts.length === 0) {
       throw new Error("embedMany received an empty array of texts");
     }
+    if (this.#service) {
+      return this.#service.embed(texts, options, 100);
+    }
 
     // call the engine once with the batch of texts.
     let batchTensors = await this.engineRun(
@@ -462,6 +572,10 @@ export class EmbeddingsGenerator {
    *   A promise resolving to the initialized engine.
    */
   async ensureEngine() {
+    if (this.#service) {
+      await this.#service.ensure();
+      return null;
+    }
     if (this.#engine?.engineStatus == "closed") {
       this.#promiseEngine = null;
       this.#engine = null;

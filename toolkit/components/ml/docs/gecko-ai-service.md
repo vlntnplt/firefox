@@ -22,7 +22,7 @@ gecko-ai-service-internals
 
 ## Is this what you need?
 
-- If your feature gets embeddings from `EmbeddingsGenerator`, keep using it.
+- If your feature gets embeddings from `EmbeddingsGenerator`, keep using it. It routes contextual embeddings, the ones computed by a model rather than looked up in a static table, to this service when `browser.ml.embedGen.useLlamaCpp` is on and the client can run llama.cpp.
 - If you need a task the service does not offer yet, such as text generation, use `createEngine` (see {doc}`api`).
 - If you are changing the service itself, read {doc}`gecko-ai-service-internals`.
 

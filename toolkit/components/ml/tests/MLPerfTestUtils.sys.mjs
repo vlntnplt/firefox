@@ -8,6 +8,7 @@
  *   EngineFeatureIds,
  *   MLPerfEngineConfig,
  *   MLPerfEngineRunDetails,
+ *   MLPerfEngineLoadObservation,
  *   MLPerfEngineRunCapture,
  *   MLPerfEngineRunObservation,
  *   MLPerfJournal,
@@ -30,6 +31,7 @@ import {
   MLEngine,
   MLEngineParent,
 } from "moz-src:///toolkit/components/ml/actors/MLEngineParent.sys.mjs";
+import { GeckoAIService } from "moz-src:///toolkit/components/ml/GeckoAIService.sys.mjs";
 import { TextGenerationEngine } from "moz-src:///toolkit/components/ml/textgeneration/TextGenerationEngine.sys.mjs";
 import { MLTestUtils } from "resource://testing-common/MLTestUtils.sys.mjs";
 import {
@@ -43,10 +45,39 @@ import { TestUtils } from "resource://testing-common/TestUtils.sys.mjs";
 const ONE_MIB = 1024 * 1024;
 
 /** Series tags for the ONNX backends a CI task can pin. */
-const BACKEND_TAGS = { "onnx-native": "NATIVE", onnx: "WASM" };
+const BACKEND_TAGS = {
+  "onnx-native": "NATIVE",
+  onnx: "WASM",
+  "llama.cpp": "LLAMA",
+};
 
 /** The ONNX backends a pinned engine may resolve to. */
-const ONNX_BACKENDS = Object.keys(BACKEND_TAGS);
+const ONNX_BACKENDS = ["onnx-native", "onnx"];
+
+/**
+ * Stands in the observations for the engine a feature served by
+ * GeckoAIService does not have.
+ */
+class RuntimeEngine {
+  /** @param {string} featureId */
+  constructor(featureId) {
+    this.pipelineOptions = { featureId, backend: "llama.cpp" };
+  }
+}
+
+/** @type {Map<string, RuntimeEngine>} */
+const runtimeEngines = new Map();
+
+/** @param {string} featureId */
+const runtimeEngine = featureId =>
+  runtimeEngines.getOrInsertComputed(
+    featureId,
+    () => new RuntimeEngine(featureId)
+  );
+
+/** @param {object} engine */
+const isHWInferenceEngine = engine =>
+  engine instanceof TextGenerationEngine || engine instanceof RuntimeEngine;
 
 /**
  * The run capture currently attached to MLEngine and TextGenerationEngine.
@@ -116,6 +147,7 @@ function median(values) {
  * @returns {Promise<void>}
  */
 async function destroyEngines() {
+  GeckoAIService.unloadForTesting();
   await EngineProcess.destroyMLEngine();
   await TestUtils.waitForCondition(
     () => EngineProcess.areAllEnginesTerminated(),
@@ -257,10 +289,13 @@ function indexEngines(engines) {
 function startEngineRunCapture(enginesByFeatureId) {
   /** @type {MLPerfEngineRunObservation[]} */
   const engineRuns = [];
+  /** @type {MLPerfEngineLoadObservation[]} */
+  const engineLoads = [];
 
   if (!enginesByFeatureId.size) {
     return {
       engineRuns,
+      engineLoads,
 
       /**
        * Completes cleanup when no engine methods were replaced.
@@ -280,6 +315,7 @@ function startEngineRunCapture(enginesByFeatureId) {
     run: prototype.run,
     runWithGenerator: prototype.runWithGenerator,
   }));
+  const { embed: originalEmbed, ensure: originalEnsure } = GeckoAIService;
   let activeRuns = 0;
 
   /**
@@ -300,10 +336,30 @@ function startEngineRunCapture(enginesByFeatureId) {
       engine,
       start,
       end: ChromeUtils.now(),
+      loadTime: engineLoads
+        .filter(load => load.engine === engine && load.end >= start)
+        .reduce((total, load) => total + load.duration, 0),
       resourcesBefore: result?.resourcesBefore,
       resourcesAfter: result?.resourcesAfter,
       ...details,
     });
+  };
+
+  /**
+   * @param {MLEngine<EngineFeatureIds>} engine
+   * @param {MLPerfEngineConfig} config
+   * @param {{ durationMs: number } | null | undefined} load
+   * @returns {void}
+   */
+  const recordLoad = (engine, config, load) => {
+    if (load) {
+      engineLoads.push({
+        featureId: config.featureId,
+        engine,
+        end: ChromeUtils.now(),
+        duration: load.durationMs,
+      });
+    }
   };
 
   /**
@@ -314,6 +370,52 @@ function startEngineRunCapture(enginesByFeatureId) {
    */
   const configForEngine = engine =>
     enginesByFeatureId.get(engine.pipelineOptions.featureId) ?? null;
+
+  GeckoAIService.ensure = async function (model, options) {
+    const result = await originalEnsure.call(this, model, options);
+    const config = enginesByFeatureId.get(options?.featureId);
+    if (config) {
+      recordLoad(runtimeEngine(config.featureId), config, result.load);
+    }
+    return result;
+  };
+
+  GeckoAIService.embed = async function (texts, options) {
+    const config = enginesByFeatureId.get(options?.featureId);
+    if (!config) {
+      return originalEmbed.call(this, texts, options);
+    }
+
+    const engine = runtimeEngine(config.featureId);
+    const start = ChromeUtils.now();
+    activeRuns++;
+
+    try {
+      const result = await originalEmbed.call(this, texts, options);
+      const { before, after } = result.resources;
+      recordLoad(engine, config, result.load);
+      recordRun(
+        engine,
+        config,
+        start,
+        {
+          resourcesBefore: {
+            cpuTime: before.cpuTimeMs,
+            memory: before.memoryBytes,
+          },
+          resourcesAfter: {
+            cpuTime: after.cpuTimeMs,
+            memory: after.memoryBytes,
+          },
+        },
+        {}
+      );
+
+      return result;
+    } finally {
+      activeRuns--;
+    }
+  };
 
   for (const {
     prototype,
@@ -342,6 +444,10 @@ function startEngineRunCapture(enginesByFeatureId) {
         activeRuns--;
       }
     };
+
+    if (!originalRunWithGenerator) {
+      continue;
+    }
 
     prototype.runWithGenerator = async function* (request, options) {
       const config = configForEngine(this);
@@ -445,6 +551,7 @@ function startEngineRunCapture(enginesByFeatureId) {
   /** @type {MLPerfEngineRunCapture} */
   const capture = {
     engineRuns,
+    engineLoads,
 
     /**
      * Restores the production run methods and verifies all runs finished.
@@ -454,8 +561,12 @@ function startEngineRunCapture(enginesByFeatureId) {
     cleanup() {
       for (const { prototype, run, runWithGenerator } of originals) {
         prototype.run = run;
-        prototype.runWithGenerator = runWithGenerator;
+        if (runWithGenerator) {
+          prototype.runWithGenerator = runWithGenerator;
+        }
       }
+      GeckoAIService.embed = originalEmbed;
+      GeckoAIService.ensure = originalEnsure;
       activeEngineRunCapture = null;
 
       if (activeRuns) {
@@ -531,6 +642,9 @@ async function measureScenarioInvocation(
   } finally {
     try {
       if (captureEngineCreation && enginesByFeatureId.size) {
+        for (const { featureId } of runCapture?.engineLoads ?? []) {
+          MLTestUtils.disarmEngineCreation(featureId);
+        }
         MLTestUtils.cleanupEngineCreationInterceptions();
       }
     } finally {
@@ -550,12 +664,21 @@ async function measureScenarioInvocation(
         throw result.error;
       }
 
-      const { start, end } = result.creation;
+      const loads = runCapture.engineLoads.filter(
+        load => load.featureId === engine.featureId
+      );
+      const {
+        engine: created,
+        start,
+        end,
+      } = result.creation ?? { engine: loads[0].engine, start: 0, end: 0 };
 
       return {
         featureId: engine.featureId,
+        engine: created,
         start,
         end,
+        loadTime: loads.reduce((total, load) => total + load.duration, 0),
       };
     })
   );
@@ -684,7 +807,7 @@ function addObservationMeasurements(
 
     journal.add(
       `${prefix}-engine-creation-time-${lifecycle}`,
-      creation.end - creation.start
+      creation.end - creation.start + creation.loadTime
     );
   }
 
@@ -694,7 +817,10 @@ function addObservationMeasurements(
       enginesByFeatureId.get(run.featureId)
     );
 
-    journal.add(`${prefix}-engine-run-time-${lifecycle}`, run.end - run.start);
+    journal.add(
+      `${prefix}-engine-run-time-${lifecycle}`,
+      run.end - run.start - run.loadTime
+    );
 
     if (run.resourcesBefore?.memory != null) {
       journal.add(
@@ -794,7 +920,7 @@ function assertPinnedBackend(ctx, observation, backend) {
   for (const engine of new Set(observation.engineRuns.map(run => run.engine))) {
     const resolved = engine.pipelineOptions.backend;
 
-    if (ONNX_BACKENDS.includes(resolved)) {
+    if (ONNX_BACKENDS.includes(resolved) || !ONNX_BACKENDS.includes(backend)) {
       ctx.Assert.equal(
         resolved,
         backend,
@@ -816,9 +942,22 @@ function assertLlamaProcess(Assert, observation) {
   for (const engine of new Set(observation.engineRuns.map(run => run.engine))) {
     if (engine.pipelineOptions.backend === "llama.cpp") {
       Assert.ok(
-        engine instanceof TextGenerationEngine,
+        isHWInferenceEngine(engine),
         `${engine.pipelineOptions.featureId} ran in the HWInference process`
       );
+    }
+  }
+}
+
+/**
+ * @param {MLPerfAssertions} Assert
+ * @param {MLPerfScenarioObservation} observation
+ * @returns {void}
+ */
+function assertOnDemandLoad(Assert, observation) {
+  for (const { engine, featureId, loadTime } of observation.engineCreations) {
+    if (engine instanceof RuntimeEngine) {
+      Assert.greater(loadTime, 0, `${featureId} loaded its model`);
     }
   }
 }
@@ -831,9 +970,7 @@ function assertLlamaProcess(Assert, observation) {
  * @returns {string} The process, as named by getInferenceProcessInfo.
  */
 function servingProcess(observation) {
-  return observation.engineRuns.some(
-    run => run.engine instanceof TextGenerationEngine
-  )
+  return observation.engineRuns.some(run => isHWInferenceEngine(run.engine))
     ? "hwInference"
     : "inference";
 }
@@ -878,7 +1015,11 @@ function assertWarmEngineReuse(ctx, warmup, observation, engines) {
     );
     const reused = observation.engineRuns
       .filter(run => run.featureId === engine.featureId)
-      .every(run => warmupEngines.has(run.engine));
+      .every(run =>
+        run.engine instanceof RuntimeEngine
+          ? !run.loadTime
+          : warmupEngines.has(run.engine)
+      );
 
     ctx.Assert.ok(reused, `${engine.featureId} reused its warm engine`);
   }
@@ -968,9 +1109,11 @@ async function runPerfScenario(
 
   const backend = pinnedBackend();
   if (backend) {
-    ctx.info(`MOZ_ML_BACKENDS pins the ONNX backend to ${backend}`);
+    ctx.info(`MOZ_ML_BACKENDS pins the backend to ${backend}`);
     metricSuffix = BACKEND_TAGS[backend] ?? backend.toUpperCase();
-    engines = pinEngineBackends(engines, backend);
+    if (ONNX_BACKENDS.includes(backend)) {
+      engines = pinEngineBackends(engines, backend);
+    }
   }
 
   const enginesByFeatureId = validateEngineConfigs(engines);
@@ -996,6 +1139,10 @@ async function runPerfScenario(
     }
 
     assertLlamaProcess(ctx.Assert, observation);
+
+    if (context.lifecycle !== "warm") {
+      assertOnDemandLoad(ctx.Assert, observation);
+    }
 
     return observation;
   };

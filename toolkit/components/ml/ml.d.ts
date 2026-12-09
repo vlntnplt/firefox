@@ -237,11 +237,25 @@ export interface MLPerfEngineCreationObservation {
   /** The feature ID supplied by production engine options. */
   featureId: string;
 
+  engine: MLEngine<EngineFeatureIds>;
+
   /** The engine-creation start time. */
   start: number;
 
   /** The engine-creation end time. */
   end: number;
+
+  loadTime: number;
+}
+
+export interface MLPerfEngineLoadObservation {
+  featureId: string;
+
+  engine: MLEngine<EngineFeatureIds>;
+
+  end: number;
+
+  duration: number;
 }
 
 /** Resource fields recorded from a completed engine run. */
@@ -251,6 +265,8 @@ export interface MLPerfObservedRunResult {
 
   /** Inference-process resources immediately after the run. */
   resourcesAfter?: ResourceMeasurement;
+
+  load?: { durationMs: number } | null;
 
   /** Metrics reported by the inference backend. */
   metrics?: {
@@ -274,6 +290,8 @@ export interface MLPerfEngineRunObservation
 
   /** The run completion time. */
   end: number;
+
+  loadTime: number;
 }
 
 /** Generation measurements recorded for an engine run. */
@@ -298,6 +316,8 @@ export interface MLPerfEngineRunDetails {
 export interface MLPerfEngineRunCapture {
   /** Engine runs completed while the controller was active. */
   engineRuns: MLPerfEngineRunObservation[];
+
+  engineLoads: MLPerfEngineLoadObservation[];
 
   /**
    * Restores the production engine methods.
