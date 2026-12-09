@@ -39,6 +39,7 @@ files = {
     './ggml/src/ggml-cpu/ggml-cpu-c.c',
     './ggml/src/ggml-cpu/ggml-cpu.cpp',
     './ggml/src/ggml-cpu/hbm.cpp',
+    './ggml/src/ggml-cpu/llamafile/sgemm.cpp',
     './ggml/src/ggml-cpu/ops.cpp',
     './ggml/src/ggml-cpu/quants.c',
     './ggml/src/ggml-cpu/repack.cpp',

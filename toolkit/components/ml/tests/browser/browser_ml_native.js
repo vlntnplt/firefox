@@ -544,17 +544,18 @@ add_task(async function test_ml_smoke_test_llama_prompt_sensitive() {
 // (quantization drift, attention bug, upstream llama.cpp roll).
 //
 // Greedy outputs diverge by CPU architecture: different SIMD vector
-// widths in llama.cpp's matmul/attention kernels (NEON on aarch64, AVX
-// on x86-64, SSE on x86) shift logits enough to flip argmax on a
-// handful of tokens, so the constants are keyed on the architecture
+// widths in llama.cpp's matmul/attention kernels shift logits enough to
+// flip argmax on a handful of tokens. The llamafile kernels give aarch64
+// and x86-64 the same output, and x86 its own, so the constants are
+// keyed on the architecture
 // Services.sysinfo reports. macOS Intel 10.15 exhibits within-engine
 // non-determinism for TinyStories, so the golden assertion runtime-skips
 // there. Re-pin both text and hash from a try push when a llama.cpp roll
 // legitimately changes outputs.
 const LLAMA_SMOKE_GOLDEN = {
   aarch64: {
-    text: "Suddenly, the mouse stopped! \nThe little mouse was scared, but he was scared. He had been so brave. He was scared, but he was still wearing his ",
-    hash: "a59803f3d1c9d983f14c54fadbe9de3b73a1053780f01bc7768fa2bc498f6005",
+    text: "Suddenly, the mouse stopped! \nThe old lady was surprised to see a beautiful song. The old lady was so surprised. She had never seen a little mouse and ",
+    hash: "67b4cf2e37139e20795938ab3dedbdd040ffc2143e2ded210b0838de37581fa9",
   },
   "x86-64": {
     text: "Suddenly, the mouse stopped! \nThe old lady was surprised to see a beautiful song. The old lady was so surprised. She had never seen a little mouse and ",
