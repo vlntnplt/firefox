@@ -120,6 +120,9 @@ async function runEmbeddingsScenario(metricPrefix, embed, count) {
   let generator;
   await MLPerfTestUtils.runPerfScenario({
     metricPrefix,
+    // TEMPORARY, DO NOT LAND: the ONNX and llama.cpp jobs report the same
+    // series, for PerfCompare.
+    tagBackend: false,
     engines: [{ featureId: "simple-text-embedder", expectedRuns: 1 }],
     measureFirstUse: false,
     coldIterations: 5,

@@ -422,6 +422,9 @@ export interface RunPerfScenarioConfig {
   /** Suffix applied to every reported measurement series. */
   metricSuffix?: string;
 
+  /** TEMPORARY, DO NOT LAND: whether a pinned backend's tag becomes the suffix. */
+  tagBackend?: boolean;
+
   /** Runs one production feature interaction. */
   scenario: MLPerfScenario;
 
