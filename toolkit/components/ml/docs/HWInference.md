@@ -83,8 +83,8 @@ row. Their counters are independent; a clean shutdown resets the counter.
 Content-driven inference reaches its process through `PContent`, see below. A
 browser consumer calls `HWInferenceProcess::Browser().Acquire()`, sends on
 `Actor()` once its `WhenReady` resolves, and drops its keep-alive when done.
-The parent actors of the browser's tasks, `TextGenerationParent` and
-`HWInferenceModelParent`, each hold a keep-alive and hand it to
+The parent actors of the browser's tasks, `TextGenerationParent`,
+`HWInferenceModelParent` and `TextEmbeddingParent`, each hold a keep-alive and hand it to
 `HWInferenceProcess::ReleaseAfterIdleGrace` in `ActorDestroy`. The release is
 delayed by `browser.ml.hwinference.browser_idle_shutdown_grace_ms`, allowing a
 subsequent task to reuse the process. This grace belongs to those tasks, not to
@@ -154,6 +154,26 @@ In JS the models belong to `GeckoAIService`
 the interface: it loads a model file once however many tasks use it, drops the
 model with its last user, and unloads everything when `browser.ml.enable` is
 turned off. The utility process keeps no table of models.
+
+### Text embedding
+
+`TextEmbedder` is one embedding context on a model. `TextEmbedder.create`
+sends `NewTextEmbedding` on the model's `PHWInferenceModel` with the child side
+of a `PTextEmbedding`, which is how the embedder finds its weights.
+`TextEmbeddingChild` owns a `LlamaEmbedder` on a `TextEmbedder` thread of its
+own: the calls of one embedder run in order and the embedders of one model run
+in parallel. An embedder holds the weights for as long as it lives, whatever
+becomes of the model actor it was opened on, and `TextEmbeddingParent` holds a
+keep-alive like the other task actors.
+
+`GeckoAIService.embed()` gives each purpose a context of its own, created by
+the first call and kept for the time to live the last call asked for. When the
+process goes away under a call, the service loads the model again and runs the
+call once more. `GeckoAIService.warmup()` loads a model ahead of its first call
+and keeps it for a time to live of its own. Both resolve with the cost of the
+load they started, and `embed()` also with the CPU time and memory of the
+process around the embedding, which `TextEmbeddingChild` samples the way
+`TextGenerationChild` does for a generation.
 
 ### Devices and placement
 
@@ -405,7 +425,9 @@ and `BrowserHWInferenceProcessTest` in
 {searchfox}`toolkit/components/ml/tests/gtest/TestHWInferenceProcess.cpp`.
 `TextGenerationTest` covers model loading, generation, cancellation, failure,
 and the idle grace with the utility sandbox enabled. `HWInferenceModelTest`
-covers a model's load, its failures and its hold on the process. Browser tests in
+covers a model's load, its failures and its hold on the process, and
+`TextEmbeddingTest` embedders against a PyTorch reference, in parallel, past
+their model and across a crash. Browser tests in
 {searchfox}`toolkit/components/ml/tests/browser` cover the WebIDL and MLEngine
 surfaces, concurrent generators, profiler markers, and telemetry.
 

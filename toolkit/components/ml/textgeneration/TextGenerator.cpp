@@ -15,8 +15,7 @@
 #include "mozilla/hwinference/ModelFileUtils.h"
 #include "mozilla/hwinference/TextGenerationParent.h"
 #include "mozilla/ml/MLProfilerMarkers.h"
-#include "nsIMLUtils.h"
-#include "nsServiceManagerUtils.h"
+#include "mozilla/ml/MLUtils.h"
 
 using namespace mozilla::hwinference;
 
@@ -31,18 +30,6 @@ NS_INTERFACE_MAP_BEGIN_CYCLE_COLLECTION(TextGenerator)
 NS_INTERFACE_MAP_END
 
 using dom::Promise;
-
-static uint32_t ResolveNumThreads(uint32_t aRequested) {
-  if (aRequested > 0) {
-    return aRequested;
-  }
-  uint8_t cores = 1;
-  nsCOMPtr<nsIMLUtils> utils = do_GetService("@mozilla.org/ml-utils;1");
-  if (utils) {
-    utils->GetOptimalCPUConcurrency(&cores);
-  }
-  return std::max<uint32_t>(1, cores);
-}
 
 // LLAMA_DEFAULT_SEED asks llama.cpp to choose a seed; it is not a fixed seed.
 static constexpr uint32_t kDefaultSeed = LLAMA_DEFAULT_SEED;
@@ -67,7 +54,7 @@ static void MarkFailed(TimeStamp aStart, const nsCString& aPhase,
 static TextGenerationOptions ResolveTextGenerationOptions(
     const dom::TextGeneratorCreateOptions& aOptions) {
   AssertIsOnMainThread();
-  const uint32_t numThreads = ResolveNumThreads(aOptions.mNumThreads);
+  const uint32_t numThreads = ml::ResolveNumThreads(aOptions.mNumThreads);
   const uint32_t numThreadsDecoding = aOptions.mNumThreadsDecoding > 0
                                           ? aOptions.mNumThreadsDecoding
                                           : numThreads;

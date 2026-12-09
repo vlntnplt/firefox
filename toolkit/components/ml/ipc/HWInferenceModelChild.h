@@ -28,6 +28,10 @@ class HWInferenceModelChild final : public PHWInferenceModelChild {
   void Load(const ipc::FileDescriptor& aFile,
             const DevicePlacement& aPlacement);
 
+  mozilla::ipc::IPCResult RecvNewTextEmbedding(
+      Endpoint<PTextEmbeddingChild>&& aEndpoint,
+      const TextEmbeddingOptions& aOptions);
+
   void ActorDestroy(ActorDestroyReason aReason) override;
 
  private:

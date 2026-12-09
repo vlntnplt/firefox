@@ -20,6 +20,9 @@ class MLUtils final : public nsIMLUtils {
   ~MLUtils() = default;
 };
 
+// aRequested, or every performance core when it is 0.
+uint32_t ResolveNumThreads(uint32_t aRequested);
+
 }  // namespace mozilla::ml
 
 #endif  // ifndef mozilla_ml_Utils_h

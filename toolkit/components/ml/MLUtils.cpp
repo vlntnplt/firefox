@@ -19,6 +19,9 @@
 #  include <sys/sysinfo.h>
 #endif
 #include "mozilla/SSE.h"
+#include "nsServiceManagerUtils.h"
+
+#include <algorithm>
 
 namespace mozilla::ml {
 
@@ -104,6 +107,18 @@ NS_IMETHODIMP MLUtils::CanUseLlamaCpp(bool* _retval) {
 #endif
 
   return NS_OK;
+}
+
+uint32_t ResolveNumThreads(uint32_t aRequested) {
+  if (aRequested > 0) {
+    return aRequested;
+  }
+  uint8_t cores = 1;
+  nsCOMPtr<nsIMLUtils> utils = do_GetService("@mozilla.org/ml-utils;1");
+  if (utils) {
+    utils->GetOptimalCPUConcurrency(&cores);
+  }
+  return std::max<uint32_t>(1, cores);
 }
 
 }  // namespace mozilla::ml

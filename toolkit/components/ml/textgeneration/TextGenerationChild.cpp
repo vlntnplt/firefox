@@ -11,12 +11,12 @@
 #include <memory>
 
 #include "mozilla/hwinference/HWInferenceLog.h"
+#include "mozilla/hwinference/HWInferenceResources.h"
 #include "mozilla/hwinference/ModelFileUtils.h"
 #include "mozilla/llama/LlamaBackend.h"
 #include "mozilla/CheckedInt.h"
 #include "mozilla/Encoding.h"
 #include "mozilla/Logging.h"
-#include "mozilla/ProcInfo.h"
 #include "mozilla/ScopeExit.h"
 #include "mozilla/Span.h"
 #include "mozilla/TimeStamp.h"
@@ -181,18 +181,6 @@ static LlamaChatOptions ToLlamaChatOptions(const GenerateRequest& aRequest,
                     capacity.value());
   aOut.SetLength(base + std::get<2>(aDecoder.DecodeToUTF8(src, dst, false)));
   return true;
-}
-
-static ResourceSnapshot SampleResources() {
-  uint64_t cpuTimeMs = 0;
-  if (NS_FAILED(GetCpuTimeSinceProcessStartInMs(&cpuTimeMs))) {
-    cpuTimeMs = 0;
-  }
-  uint64_t memoryBytes = 0;
-  if (NS_FAILED(GetCurrentProcessMemoryUsage(&memoryBytes))) {
-    memoryBytes = 0;
-  }
-  return ResourceSnapshot(cpuTimeMs, memoryBytes);
 }
 
 // One Generate request; runs on TextGenerationChild::mGenerationThread.

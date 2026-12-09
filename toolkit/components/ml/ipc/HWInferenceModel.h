@@ -41,6 +41,9 @@ class HWInferenceModel final : public nsISupports, public nsWrapperCache {
 
   HWInferenceDeviceKind DeviceKind() const { return mDeviceKind; }
 
+  // For the tasks created on the model. Null once terminated.
+  hwinference::HWInferenceModelParent* Actor() const { return mActor; }
+
   nsIGlobalObject* GetParentObject() const { return mGlobal; }
   JSObject* WrapObject(JSContext* aCx,
                        JS::Handle<JSObject*> aGivenProto) override;

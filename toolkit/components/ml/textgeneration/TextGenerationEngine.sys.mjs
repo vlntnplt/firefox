@@ -78,7 +78,7 @@ const lazy = XPCOMUtils.declareLazy({
   generateUUID: "chrome://global/content/ml/Utils.sys.mjs",
 });
 
-/** @param {TextGenerationResourceSnapshot} snapshot */
+/** @param {HWInferenceResourceSnapshot} snapshot */
 const toEngineResources = snapshot => ({
   cpuTime: snapshot.cpuTimeMs,
   memory: snapshot.memoryBytes,

@@ -62,6 +62,8 @@ skip-if = [
   "verify",
 ]
 
+["browser_ml_gecko_ai_embed.js"]
+
 ["browser_ml_gecko_ai_service.js"]
 
 ["browser_ml_hwinference_device_discovery.js"]
@@ -158,6 +160,8 @@ skip-if = [
 support-files = [
   "ml_telemetry_stub.worker.mjs",
 ]
+
+["browser_ml_textembedder.js"]
 
 ["browser_ml_textgeneration_concurrency.js"]
 

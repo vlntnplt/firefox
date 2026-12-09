@@ -3,7 +3,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+include protocol PTextEmbedding;
+
 include HWInferenceDeviceTypes;
+include TextEmbeddingTypes;
 
 namespace mozilla {
 namespace hwinference {
@@ -32,6 +35,12 @@ async protocol PHWInferenceModel
 parent:
   // Sent exactly once, when the load finishes.
   async Ready(ModelLoadResult result);
+
+child:
+  // An embedding context on this model. It holds the weights from then on,
+  // whatever becomes of this actor.
+  async NewTextEmbedding(Endpoint<PTextEmbeddingChild> endpoint,
+                         TextEmbeddingOptions options);
 };
 
 }  // namespace hwinference

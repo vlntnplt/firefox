@@ -1777,6 +1777,44 @@ const TEST_EMBEDDER_MODEL = {
 };
 const TEST_EMBEDDER_DIR = "data/Mozilla/test-embedder/main/";
 
+/**
+ * What PyTorch computes for the test embedder, see make_test_embedder.py.
+ *
+ * @returns {Promise<{ dimension: number, maxTokens: number,
+ *   examples: { text: string, embedding: number[] }[] }>}
+ */
+async function fetchTestEmbedderReference() {
+  const response = await fetch(
+    getRootDirectory(gTestPath) +
+      TEST_EMBEDDER_DIR +
+      "test-embedder.reference.json"
+  );
+  return response.json();
+}
+
+/**
+ * @param {Float32Array[]} embeddings - Of the reference's texts, in order.
+ * @param {Awaited<ReturnType<typeof fetchTestEmbedderReference>>} reference
+ */
+function assertMatchesTestEmbedderReference(embeddings, reference) {
+  Assert.equal(
+    embeddings.length,
+    reference.examples.length,
+    "One vector per text"
+  );
+  for (const [i, { text, embedding }] of reference.examples.entries()) {
+    const vector = embeddings[i];
+    Assert.equal(vector.length, reference.dimension, "Model dimension");
+    // Both are unit vectors, so the dot product is the cosine.
+    const cosine = embedding.reduce((sum, x, j) => sum + x * vector[j], 0);
+    const norm = Math.hypot(...vector);
+    if (Math.abs(norm - 1) > 1e-5 || cosine < 0.9999) {
+      Assert.ok(false, `"${text}": norm ${norm}, cosine ${cosine}`);
+    }
+  }
+  Assert.ok(true, "Unit vectors that match the reference");
+}
+
 async function createTinyStoriesGenerator(options = {}) {
   const modelFile = await File.createFromFileName(
     getTestFilePath("data/Mozilla/test-llama/main/TinyStories-656K.Q8_0.gguf")

@@ -8,6 +8,7 @@
 #include "mozilla/ScopeExit.h"
 #include "mozilla/hwinference/HWInferenceLog.h"
 #include "mozilla/hwinference/ModelFileUtils.h"
+#include "mozilla/hwinference/TextEmbeddingChild.h"
 #include "mozilla/llama/LlamaModel.h"
 #include "nsThreadUtils.h"
 
@@ -67,6 +68,18 @@ void HWInferenceModelChild::Load(const ipc::FileDescriptor& aFile,
                 })));
           }),
       NS_DISPATCH_EVENT_MAY_BLOCK));
+}
+
+ipc::IPCResult HWInferenceModelChild::RecvNewTextEmbedding(
+    Endpoint<PTextEmbeddingChild>&& aEndpoint,
+    const TextEmbeddingOptions& aOptions) {
+  LOGD("[{} - {}]", fmt::ptr(this), __func__);
+  RefPtr<TextEmbeddingChild> actor = new TextEmbeddingChild(mModel, aOptions);
+  if (!aEndpoint.Bind(actor)) {
+    return IPC_FAIL(this, "Failed to bind TextEmbeddingChild");
+  }
+  actor->Initialize();
+  return IPC_OK();
 }
 
 void HWInferenceModelChild::ActorDestroy(ActorDestroyReason aReason) {

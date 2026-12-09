@@ -1,0 +1,22 @@
+/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+namespace mozilla {
+namespace hwinference {
+
+struct ResourceSnapshot {
+  // Cumulative CPU of the HWInference process since it started.
+  uint64_t cpuTimeMs;
+  // Private physical bytes.
+  uint64_t memoryBytes;
+};
+
+struct ResourceUsage {
+  ResourceSnapshot before;
+  ResourceSnapshot after;
+};
+
+}  // namespace hwinference
+}  // namespace mozilla

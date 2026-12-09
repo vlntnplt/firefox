@@ -1,0 +1,55 @@
+/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+include HWInferenceResourceTypes;
+
+namespace mozilla {
+namespace hwinference {
+
+struct EmbedderCreated {
+  uint32_t dimension;
+};
+
+struct EmbedderError {
+  nsCString message;
+};
+
+union EmbedderCreateResult {
+  EmbedderCreated;
+  EmbedderError;
+};
+
+struct Embedding {
+  float[] values;
+};
+
+struct EmbedResult {
+  // One per text, in request order.
+  Embedding[] embeddings;
+  ResourceUsage resources;
+};
+
+union EmbedResponse {
+  EmbedResult;
+  EmbedderError;
+};
+
+// One embedding context on a model of an HWInference process. Toplevel and
+// bootstrapped by PHWInferenceModel::NewTextEmbedding; the parent side ends it
+// with Close().
+[ChildProc=Utility]
+async protocol PTextEmbedding
+{
+parent:
+  // Sent exactly once, when the context is created or could not be.
+  async Ready(EmbedderCreateResult result);
+
+child:
+  // Calls run in order.
+  async Embed(nsCString[] texts) returns (EmbedResponse response);
+};
+
+}  // namespace hwinference
+}  // namespace mozilla
