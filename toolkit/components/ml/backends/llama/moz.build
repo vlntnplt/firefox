@@ -7,11 +7,15 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] != "android":
 
     UNIFIED_SOURCES += [
         "LlamaBackend.cpp",
+        "LlamaEmbedder.cpp",
+        "LlamaModel.cpp",
         "LlamaRuntimeLinker.cpp",
     ]
 
     EXPORTS.mozilla.llama += [
         "LlamaBackend.h",
+        "LlamaEmbedder.h",
+        "LlamaModel.h",
         "LlamaRuntimeLinker.h",
     ]
 

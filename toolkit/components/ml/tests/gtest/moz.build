@@ -11,15 +11,23 @@ SOURCES += [
     "TestHWInferenceProcess.cpp",
     "TestLlamaBackend.cpp",
     "TestLlamaChatTemplate.cpp",
+    "TestLlamaEmbedder.cpp",
     "TestTextGeneration.cpp",
+]
+
+SOURCE_HEADERS += [
+    "EmbedderFixture.h",
 ]
 
 LOCAL_INCLUDES += [
     "/third_party/llama.cpp/ggml/include",
     "/third_party/llama.cpp/include",
+    "/toolkit/components/jsoncpp/include",
 ]
 
 TEST_HARNESS_FILES.gtest += [
+    "../browser/data/Mozilla/test-embedder/main/test-embedder.F32.gguf",
+    "../browser/data/Mozilla/test-embedder/main/test-embedder.reference.json",
     "../browser/data/Mozilla/test-llama/main/TinyStories-656K.Q8_0.gguf",
 ]
 

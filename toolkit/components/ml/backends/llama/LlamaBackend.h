@@ -216,11 +216,6 @@ class LlamaBackend {
   SamplerResult InitializeSampler(const nsTArray<LlamaSamplerConfig>& aSamplers,
                                   const llama_vocab* vocab);
 
-  // Loads on the first device matching aOptions.mPlacement that takes the
-  // model.
-  ResultStatus LoadOnFirstDevice(const LlamaModelOptions& aOptions, FILE* aFp,
-                                 llama_model_params aParams);
-
   ResultStatus CreateThreadpools();
   ContextResult CreateContext(int aNumContext);
 
@@ -250,6 +245,12 @@ class LlamaBackend {
 
 // Alias for shared pointer type
 using LlamaBackendSPtr = RefPtr<LlamaBackend>;
+
+// Loads aFp on the first device of aOptions.mPlacement that takes it, and
+// sets aDevice to that device.
+Result<LlamaBackend::LlamaModelUPtr, Error> LoadOnFirstDevice(
+    const LlamaLibWrapper* aLib, const LlamaModelOptions& aOptions, FILE* aFp,
+    const Device** aDevice);
 
 }  // namespace mozilla::llama
 

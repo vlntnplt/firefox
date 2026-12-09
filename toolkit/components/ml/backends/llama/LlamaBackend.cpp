@@ -207,9 +207,9 @@ static nsTArray<const Device*> ResolvePlacement(
   return candidates;
 }
 
-ResultStatus LlamaBackend::LoadOnFirstDevice(const LlamaModelOptions& aOptions,
-                                             FILE* aFp,
-                                             llama_model_params aParams) {
+Result<LlamaBackend::LlamaModelUPtr, Error> LoadOnFirstDevice(
+    const LlamaLibWrapper* aLib, const LlamaModelOptions& aOptions, FILE* aFp,
+    const Device** aDevice) {
   constexpr int32_t kNoGpuLayers = 0;
   constexpr int32_t kAllGpuLayers = -1;
   if (!aOptions.mPlacement.mDevices.IsEmpty() &&
@@ -220,30 +220,34 @@ ResultStatus LlamaBackend::LoadOnFirstDevice(const LlamaModelOptions& aOptions,
     return mozilla::Err(Error{std::move(msg)});
   }
   nsTArray<const Device*> candidates =
-      ResolvePlacement(mLib, aOptions.mPlacement);
+      ResolvePlacement(aLib, aOptions.mPlacement);
   if (candidates.IsEmpty()) {
     auto msg = nsFmtCString("{}: no device matches the requested placement",
                             __PRETTY_FUNCTION__);
     LOGE("{}", msg);
     return mozilla::Err(Error{std::move(msg)});
   }
+  llama_model_params params = aLib->llama_model_default_params();
+  params.use_mmap = aOptions.mUseMmap;
+  params.use_mlock = aOptions.mUseMlock;
+  params.check_tensors = aOptions.mCheckTensors;
   for (const Device* device : candidates) {
     const bool cpu = device->mKind == dom::HWInferenceDeviceKind::Cpu;
     // An empty list keeps llama.cpp off every accelerator.
     ggml_backend_dev_t devices[2] = {cpu ? nullptr : device->mHandle, nullptr};
-    aParams.devices = devices;
-    aParams.n_gpu_layers = cpu ? kNoGpuLayers : kAllGpuLayers;
+    params.devices = devices;
+    params.n_gpu_layers = cpu ? kNoGpuLayers : kAllGpuLayers;
     rewind(aFp);
     const TimeStamp loadStart = TimeStamp::Now();
-    mModel.reset(mLib->llama_model_load_from_file_handle(aFp, aParams));
+    LlamaBackend::LlamaModelUPtr model(
+        aLib->llama_model_load_from_file_handle(aFp, params));
     PROFILER_MARKER(
         ML_TEXT_GENERATION_TRACK, ML_SETUP,
         MarkerTiming::IntervalUntilNowFrom(loadStart), MLDeviceLoadMarker,
-        ProfilerString8View::WrapNullTerminatedString(device->mId), !!mModel);
-    if (mModel) {
-      mDevice = device->mId;
-      mDeviceKind = device->mKind;
-      return Ok();
+        ProfilerString8View::WrapNullTerminatedString(device->mId), !!model);
+    if (model) {
+      *aDevice = device;
+      return model;
     }
     LOGW("{}: {} could not load the model", __PRETTY_FUNCTION__,
          device->mDescription);
@@ -279,18 +283,18 @@ ResultStatus LlamaBackend::Reinitialize(const LlamaModelOptions& aOptions,
 
   LOGV("{}: Initializing the model", __PRETTY_FUNCTION__);
 
-  // initialize the model
-  llama_model_params modelParams = mLib->llama_model_default_params();
-  modelParams.use_mmap = aOptions.mUseMmap;
-  modelParams.use_mlock = aOptions.mUseMlock;
-  modelParams.check_tensors = aOptions.mCheckTensors;
+  mModel = nullptr;
   mDevice.Truncate();
   mDeviceKind = dom::HWInferenceDeviceKind::Cpu;
 
-  auto loaded = LoadOnFirstDevice(aOptions, aFp, modelParams);
+  const Device* device = nullptr;
+  auto loaded = LoadOnFirstDevice(mLib, aOptions, aFp, &device);
   if (loaded.isErr()) {
-    return loaded;
+    return loaded.propagateErr();
   }
+  mModel = loaded.unwrap();
+  mDevice = device->mId;
+  mDeviceKind = device->mKind;
 
   // Preallocate buffer based on rough estimate of the size of the name
   mModelGeneralName.SetLength(256);

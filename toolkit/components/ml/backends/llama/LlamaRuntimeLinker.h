@@ -90,6 +90,9 @@ namespace mozilla::llama {
     (const struct llama_model* model))                                      \
   X(int32_t, llama_vocab_n_tokens, (const struct llama_vocab* vocab))       \
   X(int32_t, llama_model_n_ctx_train, (const struct llama_model* model))    \
+  X(int32_t, llama_model_n_embd_out, (const struct llama_model* model))     \
+  X(llama_token, llama_vocab_sep, (const struct llama_vocab* vocab))        \
+  X(llama_token, llama_vocab_eos, (const struct llama_vocab* vocab))        \
   X(int32_t, llama_tokenize,                                                \
     (const struct llama_vocab* vocab, const char* text, int32_t text_len,   \
      llama_token* tokens, int32_t n_tokens_max, bool add_special,           \
@@ -99,6 +102,12 @@ namespace mozilla::llama {
     (llama_token * tokens, int32_t n_tokens))                               \
   X(int32_t, llama_decode,                                                  \
     (struct llama_context * ctx, struct llama_batch batch))                 \
+  X(enum llama_pooling_type, llama_pooling_type,                            \
+    (const struct llama_context* ctx))                                      \
+  X(llama_memory_t, llama_get_memory, (const struct llama_context* ctx))    \
+  X(void, llama_memory_clear, (llama_memory_t mem, bool data))              \
+  X(float*, llama_get_embeddings_seq,                                       \
+    (struct llama_context * ctx, llama_seq_id seq_id))                      \
   X(llama_token, llama_sampler_sample,                                      \
     (struct llama_sampler * smpl, struct llama_context * ctx, int32_t idx)) \
   X(bool, llama_vocab_is_eog,                                               \

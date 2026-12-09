@@ -40,6 +40,13 @@ llama_tokenize
 llama_n_batch
 llama_batch_get_one
 llama_decode
+llama_get_embeddings_seq
+llama_get_memory
+llama_memory_clear
+llama_model_n_embd_out
+llama_pooling_type
+llama_vocab_eos
+llama_vocab_sep
 llama_vocab_is_eog
 llama_token_to_piece
 #ifdef MOZ_WEBSPEECH
