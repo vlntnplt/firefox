@@ -210,6 +210,30 @@ Result<LlamaModelUPtr, Error> LoadOnFirstDevice(
   return mozilla::Err(Error{std::move(msg), ErrorKind::BadData});
 }
 
+LlamaModel::LlamaModel(LlamaModelUPtr aModel, const Device& aDevice)
+    : mModel(std::move(aModel)),
+      mDevice(aDevice.mId),
+      mDeviceKind(aDevice.mKind) {}
+
+/* static */
+Result<RefPtr<LlamaModel>, Error> LlamaModel::Load(
+    FILE* aFp, const dom::HWInferencePlacement& aPlacement) {
+  LlamaLibWrapper* lib = LlamaRuntimeLinker::Get();
+  if (!lib) {
+    return Err(Error{"LlamaModel: llama.cpp is not available"_ns,
+                     ErrorKind::Unavailable});
+  }
+  LlamaLoadOptions options;
+  options.mUseMmap = false;
+  options.mPlacement = aPlacement;
+  const Device* device = nullptr;
+  auto loaded = LoadOnFirstDevice(lib, options, aFp, &device);
+  if (loaded.isErr()) {
+    return loaded.propagateErr();
+  }
+  return RefPtr<LlamaModel>(new LlamaModel(loaded.unwrap(), *device));
+}
+
 #undef LOGE
 #undef LOGW
 #undef LOGD

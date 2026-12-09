@@ -10,10 +10,12 @@
 #include "LlamaError.h"
 #include "LlamaRuntimeLinker.h"
 #include "ggml-backend.h"
+#include "mozilla/RefPtr.h"
 #include "mozilla/Result.h"
 #include "mozilla/ResultVariant.h"
 #include "mozilla/UniquePtr.h"
 #include "mozilla/dom/HWInferenceBinding.h"
+#include "nsISupportsImpl.h"
 #include "nsString.h"
 #include "nsTArray.h"
 
@@ -61,6 +63,27 @@ struct LlamaLoadOptions {
 Result<LlamaModelUPtr, Error> LoadOnFirstDevice(
     const LlamaLibWrapper* aLib, const LlamaLoadOptions& aOptions, FILE* aFp,
     const Device** aDevice);
+
+class LlamaModel final {
+ public:
+  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(LlamaModel)
+
+  static Result<RefPtr<LlamaModel>, Error> Load(
+      FILE* aFp, const dom::HWInferencePlacement& aPlacement);
+
+  llama_model* Get() const { return mModel.get(); }
+
+  const nsCString& DeviceId() const { return mDevice; }
+  dom::HWInferenceDeviceKind DeviceKind() const { return mDeviceKind; }
+
+ private:
+  LlamaModel(LlamaModelUPtr aModel, const Device& aDevice);
+  ~LlamaModel() = default;
+
+  const LlamaModelUPtr mModel;
+  const nsCString mDevice;
+  const dom::HWInferenceDeviceKind mDeviceKind;
+};
 
 }  // namespace mozilla::llama
 
