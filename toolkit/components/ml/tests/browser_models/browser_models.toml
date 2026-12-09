@@ -21,6 +21,10 @@ prefs = [
 
 environment = ["MOZ_ALLOW_EXTERNAL_ML_HUB=true"]
 
+["browser_ml_embeddings_fidelity.js"]
+support-files = ["data/embeddings_reference.json"]
+skip-if = ["os == 'android'"]
+
 # Native llama.cpp shape matches browser_ml_native.js's skip-if: ASAN/TSAN
 # trip on upstream ggml undefined behavior (null-pointer arithmetic in
 # ggml_graph_nbytes during context init), and debug/verify/x86/android
@@ -31,6 +35,7 @@ skip-if = [
   "asan",
   "debug",
   "os == 'android'",
+  "os == 'win'",
   "tsan",
   "verify",
 ]

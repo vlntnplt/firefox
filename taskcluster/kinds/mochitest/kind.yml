@@ -793,6 +793,7 @@ tasks:
                 # upstream ggml UB in the native llama.cpp backend.
                 linux2404-64-shippable/opt: ['mozilla-central']
                 macosx1500-aarch64-shippable/opt: ['mozilla-central']
+                windows11-64-25h2-shippable/opt: ['mozilla-central']
                 default: []
         max-run-time: 1800
         mozharness:

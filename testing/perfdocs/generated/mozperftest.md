@@ -1044,9 +1044,9 @@ Performance tests running through Mochitest for ML Models
  --ml-services
  --manifest perftest.toml
  --manifest-flavor browser-chrome
- --try-platform linux
+ --try-platform linux, mac, win
 
-**Latency and memory of contextual embeddings over even and uneven batches**
+**Latency and memory of contextual embeddings over single texts and even and uneven batches**
 ::::
 
 ::::{dropdown} browser_ml_engine_multi_perf.js

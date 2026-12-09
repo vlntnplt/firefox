@@ -6,7 +6,7 @@ const perfMetadata = {
   owner: "GenAI Team",
   name: "browser_ml_embeddings_batch_perf.js",
   description:
-    "Latency and memory of contextual embeddings over even and uneven batches",
+    "Latency and memory of contextual embeddings over single texts and even and uneven batches",
   options: {
     default: {
       perfherder: true,
@@ -22,7 +22,7 @@ const perfMetadata = {
       ml_services: true,
       manifest: "perftest.toml",
       manifest_flavor: "browser-chrome",
-      try_platform: ["linux"],
+      try_platform: ["linux", "mac", "win"],
     },
   },
 };
@@ -39,6 +39,7 @@ const { EmbeddingsGeneratorFactory } = ChromeUtils.importESModule(
 MLPerfTestUtils.init(this);
 
 const BATCH_SIZE = 25;
+const SINGLE_TEXT_WORDS = { short: 16, long: 400, "very-long": 1024 };
 
 /**
  * @returns {Record<string, string[]>} One batch of texts per scenario.
@@ -58,23 +59,49 @@ function buildScenarios() {
   };
 }
 
+/**
+ * @param {string} metricPrefix
+ * @param {(generator: EmbeddingsGenerator) => Promise<number[][]>} embed
+ * @param {number} count - How many embeddings a run returns.
+ */
+async function runEmbeddingsScenario(metricPrefix, embed, count) {
+  let generator;
+  await MLPerfTestUtils.runPerfScenario({
+    metricPrefix,
+    engines: [{ featureId: "simple-text-embedder", expectedRuns: 1 }],
+    measureFirstUse: false,
+    coldIterations: 5,
+    warmIterations: 10,
+    memoryIterations: 3,
+    peakMemorySampleIntervalMs: 20,
+    async scenario({ lifecycle }) {
+      if (lifecycle !== "warm") {
+        generator = new EmbeddingsGeneratorFactory().forGeneral();
+      }
+      const embeddings = await embed(generator);
+      Assert.equal(embeddings.length, count, "One embedding per text");
+      return {};
+    },
+  });
+}
+
+add_task(async function test_ml_embeddings_single() {
+  for (const [name, words] of Object.entries(SINGLE_TEXT_WORDS)) {
+    const query = Array(words).fill("fox").join(" ");
+    await runEmbeddingsScenario(
+      `EMBEDDINGS-SINGLE-${name}`,
+      generator => generator.embed(query, { purpose: "test" }),
+      1
+    );
+  }
+});
+
 add_task(async function test_ml_embeddings_batches() {
   for (const [name, texts] of Object.entries(buildScenarios())) {
-    const generator = new EmbeddingsGeneratorFactory().forGeneral();
-    await MLPerfTestUtils.runPerfScenario({
-      metricPrefix: `EMBEDDINGS-BATCH-${name}`,
-      engines: [{ featureId: "simple-text-embedder", expectedRuns: 1 }],
-      measureFirstUse: false,
-      coldIterations: 3,
-      memoryIterations: 3,
-      peakMemorySampleIntervalMs: 20,
-      async scenario() {
-        const embeddings = await generator.embedMany(texts, {
-          purpose: "test",
-        });
-        Assert.equal(embeddings.length, BATCH_SIZE, "One embedding per text");
-        return {};
-      },
-    });
+    await runEmbeddingsScenario(
+      `EMBEDDINGS-BATCH-${name}`,
+      generator => generator.embedMany(texts, { purpose: "test" }),
+      BATCH_SIZE
+    );
   }
 });
