@@ -68,6 +68,9 @@ const EMBEDDING_BACKEND_DEFAULTS = Object.freeze({
 // for Places semantic history.
 const PREF_PLACES_EMBEDDING_TYPE = "places.semanticHistory.embeddingType";
 
+// Moves contextual embeddings from ONNX Runtime to llama.cpp, where it runs.
+const PREF_CONTEXTUAL_LLAMA_CPP = "browser.ml.embedGen.useLlamaCpp";
+
 // Custom embedding size and model for ML driver support of testing new embeddings.
 const PREF_CONTEXTUAL_EMBEDDING_DIM = "browser.ml.embedGen.textEmbeddingSize";
 const PREF_CONTEXTUAL_MODEL_NAME =
@@ -112,6 +115,20 @@ const ENGINE_OPTIONS = new Map([
     },
   ],
   [
+    "llama.cpp",
+    {
+      taskName: "feature-extraction",
+      featureId: "simple-text-embedder",
+      backend: "llama.cpp",
+      // The same budget as ONNX: indexing runs in the background.
+      numThreads: 2,
+      modelId: "mozilla/all-minilm-l6-v2",
+      modelRevision: "v1.0.0",
+      modelFile: "all-MiniLM-L6-v2-Q8_0.gguf",
+      preferredDimension: 384,
+    },
+  ],
+  [
     "static-embeddings",
     {
       featureId: "simple-text-embedder",
@@ -139,9 +156,12 @@ const ENGINE_OPTIONS = new Map([
  * @returns {object} merged engine options
  */
 function resolveEngineOptions(embeddingType, embeddingSize) {
-  const engineConfigId = EMBEDDING_BACKEND_DEFAULTS[embeddingType];
+  let engineConfigId = EMBEDDING_BACKEND_DEFAULTS[embeddingType];
   if (!engineConfigId) {
     throw new TypeError(`Unknown embedding type ${embeddingType}`);
+  }
+  if (embeddingType === EMBEDDING_TYPE.CONTEXTUAL && useLlamaCpp()) {
+    engineConfigId = "llama.cpp";
   }
   const base = ENGINE_OPTIONS.get(engineConfigId);
   const options = { ...base, engineConfigId };
@@ -176,10 +196,23 @@ function resolveEngineOptions(embeddingType, embeddingSize) {
     PREF_CONTEXTUAL_MODEL_NAME,
     ""
   );
-  if (modelOverride) {
+  // The llama.cpp entry names a file of its model.
+  if (modelOverride && engineConfigId === "onnx") {
     options.modelId = modelOverride;
   }
   return options;
+}
+
+/**
+ * Whether contextual embeddings run on llama.cpp: asked for by pref, and
+ * possible on this build and CPU.
+ */
+function useLlamaCpp() {
+  return (
+    Services.prefs.getBoolPref(PREF_CONTEXTUAL_LLAMA_CPP, false) &&
+    AppConstants.platform !== "android" &&
+    lazy.mlUtils.canUseLlamaCpp()
+  );
 }
 
 /**
@@ -219,7 +252,11 @@ export class EmbeddingsGeneratorFactory {
     // We make a best effort to not use onnx-wasm engine. There is no
     // reliable check without trying to use it. Our focus is Mac/Windows
     // for contextual embeddings until onnx-native has wider Linux adoption.
-    if (embeddingType !== EMBEDDING_TYPE.CONTEXTUAL || !isMacOrWindows()) {
+    // llama.cpp runs natively on every platform.
+    if (
+      embeddingType !== EMBEDDING_TYPE.CONTEXTUAL ||
+      !(isMacOrWindows() || useLlamaCpp())
+    ) {
       embeddingType = EMBEDDING_TYPE.STATIC;
     }
     return embeddingType;
@@ -362,7 +399,11 @@ export class EmbeddingsGenerator {
   async createEngineIfNotPresent() {
     if (!this.#engine) {
       try {
-        this.#engine = await lazy.createEngine(this.options);
+        const engine = await lazy.createEngine(this.options);
+        // The llama.cpp engine loads its model on demand: ask for it here,
+        // where the ONNX engine loads its own.
+        await engine.warmup?.();
+        this.#engine = engine;
       } catch (ex) {
         lazy.console.error(`Unable to initialize the ML engine. Error:` + ex);
         throw new Error("Unable to initialize the ML engine.", { cause: ex });

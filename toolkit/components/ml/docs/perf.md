@@ -217,6 +217,12 @@ await runMLPerfTest({ name, options, request, backends: ["llama.cpp"] });
 `MOZ_ML_BACKENDS` overrides even a pinned list: the CI task name is the
 contract for what its job measures.
 
+A feature that moves to llama.cpp carries engine options of its own behind a
+pref. Its test sets that pref when `MOZ_ML_BACKENDS` is `llama.cpp`, as
+`browser_ml_embeddings_batch_perf.js` does, and a job of its own pins that value
+(`ml-perf-embeddings-batch-llama`). `runPerfScenario()` then checks that every
+observed engine runs on llama.cpp and tags the series `LLAMA`.
+
 ### Tests that drive a feature rather than a pipeline
 
 `runMLPerfTest()` owns engine creation, so it only fits a test that measures one

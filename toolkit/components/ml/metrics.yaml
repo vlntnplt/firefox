@@ -14,7 +14,8 @@ firefox.ai.runtime:
   engine_creation:
     type: event
     description: >
-      One attempt to create an inference engine, recorded when it ends.
+      One attempt to create an inference engine, recorded when it ends. For an
+      engine that loads its model on demand, one attempt to load the model.
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1891685
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1997016

@@ -362,7 +362,10 @@ export class TextGenerationEngine {
 
   /** @param {PipelineOptions} pipelineOptions */
   static shouldRoute(pipelineOptions) {
-    return pipelineOptions.backend === "llama.cpp";
+    return (
+      pipelineOptions.backend === "llama.cpp" &&
+      pipelineOptions.taskName !== "feature-extraction"
+    );
   }
 
   /**

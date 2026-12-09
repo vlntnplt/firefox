@@ -189,6 +189,8 @@ add_task(async function test_run_perf_scenario_reports_engine_metrics() {
       coldIterations: 0,
       warmIterations: 1,
       memoryIterations: 1,
+      idleMemoryIterations: 1,
+      idleMemorySettleMs: 0,
     });
 
     const metrics = JSON.parse(message.replace("perfMetrics | ", ""));
@@ -196,7 +198,7 @@ add_task(async function test_run_perf_scenario_reports_engine_metrics() {
 
     Assert.equal(
       metrics.length,
-      10,
+      11,
       "Only feature-owned and shared engine measurements are reported"
     );
     Assert.deepEqual(
@@ -211,19 +213,24 @@ add_task(async function test_run_perf_scenario_reports_engine_metrics() {
     );
     Assert.equal(
       warmEngines.length,
-      3,
-      "Warmup, warm and memory runs happened"
+      4,
+      "Warmup, warm, memory and idle runs happened"
     );
     Assert.equal(
       new Set(warmEngines).size,
       1,
-      "Warm latency and memory reuse the warmup engine"
+      "Warm latency, memory and idle runs reuse the warmup engine"
     );
 
     const peakMemory = metricsByName.get("TEST-peak-memory-NATIVE");
 
     Assert.equal(peakMemory.values.length, 1, "Peak memory has one sample");
     Assert.greater(peakMemory.value, 0, "Peak memory is positive");
+
+    const idleMemory = metricsByName.get("TEST-idle-memory-NATIVE");
+
+    Assert.equal(idleMemory.values.length, 1, "Idle memory has one sample");
+    Assert.greater(idleMemory.value, 0, "Idle memory is positive");
 
     for (const name of [
       "engine-creation-time",
@@ -714,5 +721,165 @@ add_task(async function test_run_perf_scenario_observes_hwinference_engines() {
   } finally {
     runWithGeneratorStub.restore();
     createStub.restore();
+  }
+});
+
+const ON_DEMAND_LOAD_MS = 50;
+
+const ON_DEMAND_ENGINE_OPTIONS = {
+  backend: "llama.cpp",
+  featureId: "simple-text-embedder",
+  taskName: "feature-extraction",
+  modelId: "Mozilla/test-embedder",
+  modelRevision: "main",
+  modelFile: "model.gguf",
+};
+
+/**
+ * Stubs TextEmbeddingEngine into an engine that loads its model on demand.
+ *
+ * @returns {{ unload: () => void, restore: () => void }}
+ */
+function stubOnDemandEngine() {
+  const { TextEmbeddingEngine } = ChromeUtils.importESModule(
+    "moz-src:///toolkit/components/ml/textembedding/TextEmbeddingEngine.sys.mjs"
+  );
+  let loaded = false;
+  const createStub = perfTestSinon
+    .stub(TextEmbeddingEngine, "create")
+    .callsFake(async pipelineOptions => {
+      const engine = Object.create(TextEmbeddingEngine.prototype);
+      engine.pipelineOptions = pipelineOptions;
+      return engine;
+    });
+  const warmupStub = perfTestSinon
+    .stub(TextEmbeddingEngine.prototype, "warmup")
+    .callsFake(async () => {
+      if (loaded) {
+        return null;
+      }
+      loaded = true;
+      const start = ChromeUtils.now();
+      // eslint-disable-next-line mozilla/no-arbitrary-setTimeout
+      await new Promise(resolve => setTimeout(resolve, ON_DEMAND_LOAD_MS));
+      return { durationMs: ChromeUtils.now() - start };
+    });
+  const runStub = perfTestSinon
+    .stub(TextEmbeddingEngine.prototype, "run")
+    .callsFake(async function () {
+      await this.warmup();
+      return [];
+    });
+
+  return {
+    unload() {
+      loaded = false;
+    },
+    restore() {
+      runStub.restore();
+      warmupStub.restore();
+      createStub.restore();
+      Assert.equal(
+        TextEmbeddingEngine.prototype.warmup,
+        warmupStub.wrappedMethod,
+        "The production warmup is restored"
+      );
+    },
+  };
+}
+
+/**
+ * Reports a perf scenario into a fresh test context.
+ *
+ * @param {object} config - The runPerfScenario configuration.
+ * @returns {Promise<Map<string, object>>} The reported series by name.
+ */
+async function runAndCollect(config) {
+  let message;
+  MLPerfTestUtils.init({
+    Assert,
+    registerCleanupFunction,
+    info(value) {
+      message = value;
+    },
+  });
+  await MLPerfTestUtils.runPerfScenario(config);
+  const metrics = JSON.parse(message.replace("perfMetrics | ", ""));
+  return new Map(metrics.map(metric => [metric.name, metric]));
+}
+
+/**
+ * This test case ensures a model an engine loads on demand, through warmup(),
+ * is reported as engine creation and kept out of the run it happened under.
+ */
+add_task(async function test_run_perf_scenario_reports_on_demand_loads() {
+  const engine = stubOnDemandEngine();
+
+  try {
+    const metrics = await runAndCollect({
+      metricPrefix: "TEST",
+      engines: [{ featureId: "simple-text-embedder" }],
+      async scenario() {
+        engine.unload();
+        const created = await createEngine(ON_DEMAND_ENGINE_OPTIONS);
+        await created.run({});
+        return {};
+      },
+      coldIterations: 0,
+      warmIterations: 0,
+      memoryIterations: 0,
+    });
+
+    Assert.greaterOrEqual(
+      metrics.get("TEST-engine-creation-time-first-use").value,
+      ON_DEMAND_LOAD_MS - 1,
+      "The load under the run is reported as engine creation"
+    );
+    Assert.less(
+      metrics.get("TEST-engine-run-time-first-use").value,
+      ON_DEMAND_LOAD_MS - 1,
+      "And is not part of the run"
+    );
+  } finally {
+    engine.restore();
+  }
+});
+
+/**
+ * This test case ensures an engine that outlives the teardown, as a llama.cpp
+ * engine does, reports reloading its model as its cold creation.
+ */
+add_task(async function test_run_perf_scenario_reports_reloads_as_creation() {
+  const engine = stubOnDemandEngine();
+  let created;
+
+  try {
+    const metrics = await runAndCollect({
+      metricPrefix: "TEST",
+      engines: [{ featureId: "simple-text-embedder" }],
+      async scenario({ lifecycle }) {
+        if (lifecycle !== "warm") {
+          engine.unload();
+        }
+        created ??= await createEngine(ON_DEMAND_ENGINE_OPTIONS);
+        await created.run({});
+        return {};
+      },
+      coldIterations: 2,
+      warmIterations: 0,
+      memoryIterations: 0,
+    });
+
+    const cold = metrics.get("TEST-engine-creation-time-cold");
+    Assert.equal(cold.values.length, 2, "Each cold sample reports a creation");
+    for (const value of cold.values) {
+      Assert.greaterOrEqual(
+        value,
+        ON_DEMAND_LOAD_MS - 1,
+        "Reloading the model is the cold creation"
+      );
+    }
+  } finally {
+    engine.restore();
   }
 });

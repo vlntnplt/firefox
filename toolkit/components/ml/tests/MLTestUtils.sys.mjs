@@ -31,6 +31,7 @@
 import { PipelineOptions } from "chrome://global/content/ml/EngineProcess.sys.mjs";
 import { MLEngineParent } from "moz-src:///toolkit/components/ml/actors/MLEngineParent.sys.mjs";
 import { createFileUrl } from "chrome://global/content/ml/Utils.sys.mjs";
+import { TextEmbeddingEngine } from "moz-src:///toolkit/components/ml/textembedding/TextEmbeddingEngine.sys.mjs";
 import { TextGenerationEngine } from "moz-src:///toolkit/components/ml/textgeneration/TextGenerationEngine.sys.mjs";
 import { BrowserTestUtils } from "resource://testing-common/BrowserTestUtils.sys.mjs";
 import { HttpServer } from "resource://testing-common/httpd.sys.mjs";
@@ -62,7 +63,7 @@ const EXTRA_RESPONSE_ARGS = {
  * @type {Map<string, {
  *   expectedOptions: Partial<PipelineOptions>,
  *   overrides: Partial<PipelineOptions>,
- *   resolve: (creation: EngineCreationInterception) => void,
+ *   resolve: (creation: EngineCreationInterception | null) => void,
  *   reject: (reason: unknown) => void,
  * }>}
  */
@@ -71,8 +72,11 @@ const engineCreationInterceptors = new Map();
 /** @type {MLEngineParent["getEngine"] | null} */
 let originalGetEngine = null;
 
-/** @type {typeof TextGenerationEngine.create | null} */
-let originalCreateTextGenerationEngine = null;
+/** The engines createEngine() serves from the HWInference process. */
+const HWINFERENCE_ENGINES = [TextGenerationEngine, TextEmbeddingEngine];
+
+/** @type {Function[]} Their production create(), in the same order. */
+let originalCreateHWInferenceEngines = [];
 
 /**
  * Restores production engine creation.
@@ -85,9 +89,11 @@ function restoreEngineCreation() {
   }
 
   MLEngineParent.prototype.getEngine = originalGetEngine;
-  TextGenerationEngine.create = originalCreateTextGenerationEngine;
+  HWINFERENCE_ENGINES.forEach((Engine, i) => {
+    Engine.create = originalCreateHWInferenceEngines[i];
+  });
   originalGetEngine = null;
-  originalCreateTextGenerationEngine = null;
+  originalCreateHWInferenceEngines = [];
 }
 
 /**
@@ -160,28 +166,16 @@ function getEngineWithInterception(params) {
 /**
  * Intercepts armed engine creations in the HWInference process.
  *
- * @param {PipelineOptions} pipelineOptions - The requested engine options.
- * @param {Parameters<typeof TextGenerationEngine.create>[1]} notificationsCallback
- *   - Receives creation progress notifications.
- * @param {AbortSignal} [abortSignal] - Cancels the model download.
- * @returns {ReturnType<typeof TextGenerationEngine.create>} The production
- *   engine.
+ * @param {typeof TextGenerationEngine | typeof TextEmbeddingEngine} Engine
+ * @returns {Function} What replaces Engine.create.
  */
-function createTextGenerationEngineWithInterception(
-  pipelineOptions,
-  notificationsCallback,
-  abortSignal
-) {
-  const create = originalCreateTextGenerationEngine;
+function createHWInferenceEngineWithInterception(Engine) {
+  const { create } = Engine;
 
-  return createEngineWithInterception(pipelineOptions, options =>
-    create.call(
-      TextGenerationEngine,
-      options,
-      notificationsCallback,
-      abortSignal
-    )
-  );
+  return (pipelineOptions, ...args) =>
+    createEngineWithInterception(pipelineOptions, options =>
+      create.call(Engine, options, ...args)
+    );
 }
 
 /**
@@ -194,7 +188,8 @@ function createTextGenerationEngineWithInterception(
  *   Engine-creation options to assert against.
  * @param {Partial<PipelineOptions>} [config.overrides={}] - Engine-creation
  *   options to override.
- * @returns {Promise<EngineCreationInterception>} The observed creation.
+ * @returns {Promise<EngineCreationInterception | null>} The observed
+ *   creation, null if the interception was disarmed first.
  */
 function interceptEngineCreation(
   featureId,
@@ -209,8 +204,11 @@ function interceptEngineCreation(
   if (!originalGetEngine) {
     originalGetEngine = MLEngineParent.prototype.getEngine;
     MLEngineParent.prototype.getEngine = getEngineWithInterception;
-    originalCreateTextGenerationEngine = TextGenerationEngine.create;
-    TextGenerationEngine.create = createTextGenerationEngineWithInterception;
+    originalCreateHWInferenceEngines = HWINFERENCE_ENGINES.map(Engine => {
+      const { create } = Engine;
+      Engine.create = createHWInferenceEngineWithInterception(Engine);
+      return create;
+    });
   }
 
   const { promise, resolve, reject } = Promise.withResolvers();
@@ -223,6 +221,26 @@ function interceptEngineCreation(
   });
 
   return promise;
+}
+
+/**
+ * Stops observing one feature's engine creation, resolving its interception
+ * with null if no creation was observed.
+ *
+ * @param {string} featureId - The feature ID.
+ * @returns {void}
+ */
+function disarmEngineCreation(featureId) {
+  const interceptor = engineCreationInterceptors.get(featureId);
+  if (!interceptor) {
+    return;
+  }
+
+  engineCreationInterceptors.delete(featureId);
+  if (!engineCreationInterceptors.size) {
+    restoreEngineCreation();
+  }
+  interceptor.resolve(null);
 }
 
 /**
@@ -662,6 +680,7 @@ export const MLTestUtils = {
   MockLLMEngine,
 
   cleanupEngineCreationInterceptions,
+  disarmEngineCreation,
   interceptEngineCreation,
 
   /**

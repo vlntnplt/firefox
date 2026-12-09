@@ -15,6 +15,8 @@ ChromeUtils.defineESModuleGetters(
   lazy,
   {
     MLTelemetry: "chrome://global/content/ml/MLTelemetry.sys.mjs",
+    TextEmbeddingEngine:
+      "moz-src:///toolkit/components/ml/textembedding/TextEmbeddingEngine.sys.mjs",
     TextGenerationEngine:
       "moz-src:///toolkit/components/ml/textgeneration/TextGenerationEngine.sys.mjs",
   },
@@ -1363,6 +1365,9 @@ export async function createEngine(
 ) {
   try {
     const pipelineOptions = new PipelineOptions(options);
+    if (lazy.TextEmbeddingEngine.shouldRoute(pipelineOptions)) {
+      return await lazy.TextEmbeddingEngine.create(pipelineOptions);
+    }
     if (lazy.TextGenerationEngine.shouldRoute(pipelineOptions)) {
       return lazy.TextGenerationEngine.create(
         pipelineOptions,

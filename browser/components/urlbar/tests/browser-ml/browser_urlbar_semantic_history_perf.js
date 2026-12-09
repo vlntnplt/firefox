@@ -105,6 +105,11 @@ const perfMetadata = {
           shouldAlert: true,
         },
         {
+          name: "SEMANTICHISTORY-idle-memory",
+          unit: "MiB",
+          shouldAlert: false,
+        },
+        {
           name: "SEMANTICHISTORY-engine-creation-time",
           unit: "ms",
           shouldAlert: true,
@@ -249,9 +254,12 @@ async function searchOnce() {
 
 add_setup(async function () {
   UrlbarTestUtils.init(this);
-  await SpecialPowers.pushPrefEnv({
-    set: [["places.semanticHistory.featureGate", true]],
-  });
+  const prefs = [["places.semanticHistory.featureGate", true]];
+  // The llama.cpp job measures the engine EmbeddingsGenerator has behind a pref.
+  if (Services.env.get("MOZ_ML_BACKENDS") === "llama.cpp") {
+    prefs.push(["browser.ml.embedGen.useLlamaCpp", true]);
+  }
+  await SpecialPowers.pushPrefEnv({ set: prefs });
 
   semanticManager = createSemanticManager();
   Assert.ok(
@@ -307,5 +315,6 @@ add_task(async function test_semantic_history_perf() {
     coldIterations: 5,
     warmIterations: 5,
     memoryIterations: 3,
+    idleMemoryIterations: 3,
   });
 });

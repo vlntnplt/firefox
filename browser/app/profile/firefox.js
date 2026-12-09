@@ -819,6 +819,7 @@ pref("places.semanticHistory.embeddingType", "");
 // Dev / debug overrides for the contextual engine. Not exposed via Nimbus.
 pref("browser.ml.embedGen.textEmbeddingSize", 384);
 pref("browser.ml.embedGen.textEmbeddingFeatureModel", "");
+pref("browser.ml.embedGen.useLlamaCpp", false);
 
 // Minimum length threshold for semantic history search
 pref("browser.urlbar.suggest.semanticHistory.minLength", 8);

@@ -15,10 +15,12 @@ requestLongerTimeout(4);
 
 const BATCH_SIZE = 16;
 
-// Mean cosine of the shipped model to its fp32 export, a little under what
-// each backend measures.
+// Mean cosine of the shipped model to its fp32 export. The ONNX floor is a
+// little under what it measures; llama.cpp must also do no worse than ONNX
+// does in the same run.
 const MIN_MEAN_COSINE = {
   "best-onnx": 0.985,
+  "llama.cpp": 0.999,
 };
 
 function cosineSimilarity(a, b) {
@@ -64,21 +66,54 @@ async function measureFidelity(generator, reference) {
   };
 }
 
-add_task(async function test_embeddings_match_the_fp32_reference() {
+/**
+ * @param {string} backend - The backend the shared generator must resolve to.
+ * @returns {Promise<{ mean: number, min: number }>} Cosine to the reference.
+ */
+async function measureBackend(backend) {
   const response = await fetch(
     getRootDirectory(gTestPath) + "data/embeddings_reference.json"
   );
   const reference = await response.json();
 
   const generator = new EmbeddingsGeneratorFactory().forGeneral();
-  registerCleanupFunction(async () => {
-    await generator.shutdown();
-    await EngineProcess.destroyMLEngine();
-  });
-  const { backend } = generator.options;
+  Assert.equal(generator.options.backend, backend, "The backend under test");
   Assert.equal(generator.embeddingSize, reference.dimension, "Same dimension");
+  try {
+    const fidelity = await measureFidelity(generator, reference);
+    info(
+      `${backend}: cosine to fp32, mean ${fidelity.mean} min ${fidelity.min}`
+    );
+    Assert.greaterOrEqual(
+      fidelity.mean,
+      MIN_MEAN_COSINE[backend],
+      "Mean cosine to fp32"
+    );
+    return fidelity;
+  } finally {
+    await generator.shutdown();
+  }
+}
 
-  const { mean, min } = await measureFidelity(generator, reference);
-  info(`${backend}: cosine to fp32, mean ${mean} min ${min}`);
-  Assert.greaterOrEqual(mean, MIN_MEAN_COSINE[backend], "Mean cosine to fp32");
+/** @type {{ mean: number, min: number }} */
+let onnxFidelity;
+
+add_task(async function test_onnx_matches_the_fp32_reference() {
+  onnxFidelity = await measureBackend("best-onnx");
+  await EngineProcess.destroyMLEngine();
+});
+
+add_task(async function test_llama_cpp_is_no_further_from_fp32_than_onnx() {
+  if (
+    !Cc["@mozilla.org/ml-utils;1"].getService(Ci.nsIMLUtils).canUseLlamaCpp()
+  ) {
+    info("llama.cpp does not run on this CPU");
+    return;
+  }
+  await SpecialPowers.pushPrefEnv({
+    set: [["browser.ml.embedGen.useLlamaCpp", true]],
+  });
+  const { mean } = await measureBackend("llama.cpp");
+  Assert.greaterOrEqual(mean, onnxFidelity.mean, "No worse than ONNX");
+  await SpecialPowers.popPrefEnv();
 });

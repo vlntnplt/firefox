@@ -77,6 +77,43 @@ await engine.terminate();
 model, which stays loaded until `terminate()`. Requests carrying `tools` reject,
 and `response_format` is ignored.
 
+## On-device embeddings with llama.cpp
+
+Options with the `llama.cpp` backend and the `feature-extraction` task create a
+`TextEmbeddingEngine`. It takes the feature-extraction request of the ONNX
+engine and returns the same rows, mean-pooled and of unit length:
+
+```javascript
+const engine = await createEngine({
+  featureId: "simple-text-embedder",
+  taskName: "feature-extraction",
+  backend: "llama.cpp",
+  modelId: "mozilla/all-minilm-l6-v2",
+  modelRevision: "v1.0.0",
+  modelFile: "all-MiniLM-L6-v2-Q8_0.gguf",
+});
+const [vector] = await engine.run(
+  { args: ["a query"], options: { pooling: "mean", normalize: true } },
+  { purpose: "memories:embed-query" }
+);
+```
+
+The engine holds no model. Each run goes to `GeckoAIService.embed()`, which
+loads a model file once for all of its users and gives each purpose a context of
+its own: runs with one purpose are served in order, and different purposes in
+parallel. A context stays for `timeoutMS` after its last run, and the model goes
+with its last context.
+
+The service loads the model when a run asks for it. `engine.warmup()` asks
+ahead of the first run and resolves with what the load cost, or with `null` when
+the model was loaded already. Each load is recorded as the `engine_creation`
+event of the engine, and each run is timed and sampled for CPU time and memory
+once the model is there.
+
+`EmbeddingsGenerator` uses this engine for contextual embeddings when
+`browser.ml.embedGen.useLlamaCpp` is set. Places semantic history then uses
+contextual embeddings on Linux as well, where it otherwise uses static ones.
+
 ## Passing a purpose to a run
 
 `run` and `runWithGenerator` take a `purpose`, which telemetry records on the

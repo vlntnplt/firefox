@@ -36,6 +36,8 @@ support-files = [
 
 ["browser_ml_embeddings_generator.js"]
 
+["browser_ml_embeddings_generator_llama.js"]
+
 ["browser_ml_engine_creation_interceptor.js"]
 
 ["browser_ml_engine_e2e.js"]
@@ -160,6 +162,8 @@ skip-if = [
 support-files = [
   "ml_telemetry_stub.worker.mjs",
 ]
+
+["browser_ml_text_embedding_engine.js"]
 
 ["browser_ml_textembedder.js"]
 

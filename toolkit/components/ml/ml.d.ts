@@ -150,7 +150,7 @@ export interface EngineCreationInterceptionOptions {
 export type MLPerfLifecycle = "first-use" | "cold" | "warm";
 
 /** The purpose of one invocation of an ML performance scenario. */
-export type MLPerfSampleKind = "latency" | "memory" | "warmup";
+export type MLPerfSampleKind = "latency" | "memory" | "idle" | "warmup";
 
 /** Feature-owned measurements returned by one scenario invocation. */
 export type MLPerfMeasurements = Record<string, number>;
@@ -160,7 +160,10 @@ export interface MLPerfScenarioContext {
   /** The engine lifecycle being prepared or measured. */
   lifecycle: MLPerfLifecycle;
 
-  /** Whether the invocation reports latency, samples memory, or warms up. */
+  /**
+   * Whether the invocation reports latency, samples peak memory, precedes an
+   * idle-memory sample, or warms up.
+   */
   sampleKind: MLPerfSampleKind;
 
   /** The zero-based iteration within its lifecycle and sample kind. */
@@ -208,11 +211,32 @@ export interface MLPerfEngineCreationObservation {
   /** The feature ID supplied by production engine options. */
   featureId: string;
 
+  /** The created engine. */
+  engine: MLEngine<EngineFeatureIds>;
+
   /** The engine-creation start time. */
   start: number;
 
   /** The engine-creation end time. */
   end: number;
+
+  /** Time the engine's on-demand model loads took during the scenario. */
+  loadTime: number;
+}
+
+/** One model load an engine started through warmup(). */
+export interface MLPerfEngineLoadObservation {
+  /** The feature ID supplied by production engine options. */
+  featureId: string;
+
+  /** The engine that asked for the load. */
+  engine: MLEngine<EngineFeatureIds>;
+
+  /** The load completion time. */
+  end: number;
+
+  /** How long the load took, as warmup() reports it. */
+  duration: number;
 }
 
 /** Resource fields recorded from a completed engine run. */
@@ -245,6 +269,9 @@ export interface MLPerfEngineRunObservation
 
   /** The run completion time. */
   end: number;
+
+  /** Time on-demand model loads took within the run. */
+  loadTime: number;
 }
 
 /** Generation measurements recorded for an engine run. */
@@ -269,6 +296,9 @@ export interface MLPerfEngineRunDetails {
 export interface MLPerfEngineRunCapture {
   /** Engine runs completed while the controller was active. */
   engineRuns: MLPerfEngineRunObservation[];
+
+  /** On-demand model loads completed while the controller was active. */
+  engineLoads: MLPerfEngineLoadObservation[];
 
   /**
    * Restores the production engine methods.
@@ -412,6 +442,12 @@ export interface RunPerfScenarioConfig {
 
   /** Delay between inference-process memory samples in milliseconds. */
   peakMemorySampleIntervalMs?: number;
+
+  /** Idle-memory samples after the peak-memory runs. */
+  idleMemoryIterations?: number;
+
+  /** How long memory minimization is given to complete before an idle sample. */
+  idleMemorySettleMs?: number;
 }
 
 /**

@@ -31,6 +31,8 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  *   "feature:use". Each purpose has a context of its own.
  * @property {number} [maxTokens] - Each text is cut to this many tokens.
  *   The model's own limit when left out.
+ * @property {number} [numThreads] - The threads embedding takes, see
+ *   embeddingThreads() when left out.
  * @property {number} [ttlMs] - How long the context may stay once this call
  *   is done, capped at MAX_TTL_MS.
  */
@@ -369,7 +371,10 @@ export const GeckoAIService = {
    * @param {EmbedOptions} options
    * @returns {Promise<EmbedResult>}
    */
-  async embed(texts, { model, purpose, maxTokens = 0, ttlMs = 0 }) {
+  async embed(
+    texts,
+    { model, purpose, maxTokens = 0, numThreads = 0, ttlMs = 0 }
+  ) {
     if (!Array.isArray(texts) || texts.some(text => typeof text !== "string")) {
       throw new TypeError("GeckoAIService.embed: texts must be strings");
     }
@@ -383,7 +388,7 @@ export const GeckoAIService = {
 
     const options = {
       maxTokens,
-      numThreads: embeddingThreads(texts.length > 1),
+      numThreads: numThreads || embeddingThreads(texts.length > 1),
     };
     const key = JSON.stringify([
       purpose,
