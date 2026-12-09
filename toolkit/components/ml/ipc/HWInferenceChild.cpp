@@ -5,6 +5,7 @@
 
 #include "HWInferenceChild.h"
 #include "mozilla/hwinference/HWInferenceModelChild.h"
+#include "mozilla/hwinference/TextEmbeddingChild.h"
 #include "mozilla/hwinference/TextGenerationChild.h"
 #include "mozilla/Logging.h"
 #ifdef MOZ_WEBSPEECH
@@ -69,6 +70,25 @@ ipc::IPCResult HWInferenceChild::RecvPHWInferenceModelConstructor(
     const DevicePlacement& aPlacement) {
   LOGD("[{} - {}]", fmt::ptr(this), __func__);
   static_cast<HWInferenceModelChild*>(aActor)->Load(aFile, aPlacement);
+  return IPC_OK();
+}
+
+ipc::IPCResult HWInferenceChild::RecvNewTextEmbedding(
+    Endpoint<hwinference::PTextEmbeddingChild>&& aEndpoint,
+    NotNull<PHWInferenceModelChild*> aModel,
+    const TextEmbeddingOptions& aOptions) {
+  LOGD("[{} - {}]", fmt::ptr(this), __func__);
+  RefPtr<llama::LlamaModel> model =
+      static_cast<HWInferenceModelChild*>(aModel.get())->Model();
+  if (!model) {
+    return IPC_FAIL(this, "NewTextEmbedding on a model that is not loaded");
+  }
+  RefPtr<TextEmbeddingChild> actor =
+      new TextEmbeddingChild(std::move(model), aOptions);
+  if (!aEndpoint.Bind(actor)) {
+    return IPC_FAIL(this, "Failed to bind TextEmbeddingChild");
+  }
+  actor->Initialize();
   return IPC_OK();
 }
 

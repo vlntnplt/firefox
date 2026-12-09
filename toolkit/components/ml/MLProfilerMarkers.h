@@ -10,6 +10,7 @@
 #include "mozilla/ProfilerMarkers.h"
 
 #define ML_TEXT_GENERATION_TRACK "ML:TextGeneration"
+#define ML_TEXT_EMBEDDING_TRACK "ML:TextEmbedding"
 #define ML_MODEL_TRACK "ML:Model"
 #define ML_HWINFERENCE_PROCESS_TRACK "ML:HWInferenceProcess"
 
@@ -249,6 +250,25 @@ struct MLModelDecodeMarker : public BaseMarkerType<MLModelDecodeMarker> {
                                                MS::Location::MarkerTable};
   static constexpr const char* AllLabels =
       "decode: {marker.data.generatedTokens} tokens";
+};
+
+struct MLEmbedMarker : public BaseMarkerType<MLEmbedMarker> {
+  static constexpr const char* Name = "MLEmbed";
+  static constexpr const char* Description =
+      "One call to an embedder, in the process that runs the model.";
+
+  using MS = MarkerSchema;
+  static constexpr MS::PayloadField PayloadFields[] = {
+      {"purpose", MS::InputType::CString, "Purpose", MS::Format::String},
+      {"texts", MS::InputType::Uint32, "Texts", MS::Format::Integer},
+      {"inputTokens", MS::InputType::Uint32, "Input tokens",
+       MS::Format::Integer},
+      {"threads", MS::InputType::Uint32, "Threads", MS::Format::Integer},
+  };
+  static constexpr MS::Location Locations[] = {MS::Location::MarkerChart,
+                                               MS::Location::MarkerTable};
+  static constexpr const char* AllLabels =
+      "embed: {marker.data.texts} texts, {marker.data.inputTokens} tokens";
 };
 
 struct MLCancelMarker : public BaseMarkerType<MLCancelMarker> {

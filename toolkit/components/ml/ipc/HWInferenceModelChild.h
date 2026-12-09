@@ -25,6 +25,9 @@ class HWInferenceModelChild final : public PHWInferenceModelChild {
   void Load(const ipc::FileDescriptor& aFile,
             const DevicePlacement& aPlacement);
 
+  // Null until the load has succeeded.
+  llama::LlamaModel* Model() const { return mModel; }
+
   void ActorDestroy(ActorDestroyReason aReason) override;
 
  private:

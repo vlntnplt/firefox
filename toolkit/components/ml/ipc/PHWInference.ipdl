@@ -7,10 +7,12 @@
 include protocol PSpeechRecognition;
 #endif
 include protocol PHWInferenceModel;
+include protocol PTextEmbedding;
 include protocol PTextGeneration;
 include protocol PUtilityProcess;
 
 include HWInferenceDeviceTypes;
+include TextEmbeddingTypes;
 include TextGenerationTypes;
 
 using mozilla::dom::ContentParentId from "mozilla/dom/ipc/IdType.h";
@@ -92,6 +94,11 @@ protocol PHWInference
                             TextGenerationOptions options);
 
     async PHWInferenceModel(FileDescriptor file, DevicePlacement placement);
+
+    // model must have sent Ready.
+    async NewTextEmbedding(Endpoint<PTextEmbeddingChild> endpoint,
+                           PHWInferenceModel model,
+                           TextEmbeddingOptions options);
 
     async ListDevices() returns (DeviceDescriptor[] devices);
 

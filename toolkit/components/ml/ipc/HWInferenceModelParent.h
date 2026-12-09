@@ -36,6 +36,7 @@ class HWInferenceModelParent final : public PHWInferenceModelParent {
   void Close();
 
   bool IsClosed() const { return mClosed; }
+  bool IsLoaded() const { return mLoaded; }
 
   RefPtr<ReadyPromise> WhenReady() { return mReadyPromise; }
 
@@ -53,6 +54,7 @@ class HWInferenceModelParent final : public PHWInferenceModelParent {
 
   RefPtr<ipc::UtilityProcessKeepAlive> mKeepAlive;
   bool mClosed = false;
+  bool mLoaded = false;
   const RefPtr<ReadyPromise::Private> mReadyPromise =
       new ReadyPromise::Private("HWInferenceModelParent::mReadyPromise");
 };

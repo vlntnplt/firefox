@@ -25,6 +25,7 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] != "android":
     DIRS += [
         "backends/llama",
         "ipc",
+        "textembedding",
         "textgeneration",
     ]
     if CONFIG["ENABLE_TESTS"]:

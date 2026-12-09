@@ -37,6 +37,11 @@ class HWInferenceChild final : public PHWInferenceChild {
       PHWInferenceModelChild* aActor, const ipc::FileDescriptor& aFile,
       const DevicePlacement& aPlacement) override;
 
+  mozilla::ipc::IPCResult RecvNewTextEmbedding(
+      Endpoint<hwinference::PTextEmbeddingChild>&& aEndpoint,
+      NotNull<PHWInferenceModelChild*> aModel,
+      const TextEmbeddingOptions& aOptions);
+
   mozilla::ipc::IPCResult RecvListDevices(ListDevicesResolver&& aResolver);
 
   RefPtr<IsModelAvailablePromise> SendIsModelAvailable(const nsCString& aTask,

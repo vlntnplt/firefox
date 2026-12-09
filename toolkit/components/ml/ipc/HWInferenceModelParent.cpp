@@ -42,6 +42,7 @@ ipc::IPCResult HWInferenceModelParent::RecvReady(
     const ModelLoadResult& aResult) {
   LOGD("[{} - {}]", fmt::ptr(this), __func__);
   if (aResult.type() == ModelLoadResult::TModelLoaded) {
+    mLoaded = true;
     mReadyPromise->Resolve(aResult.get_ModelLoaded(), __func__);
   } else {
     mReadyPromise->Reject(Failure::From(aResult.get_BackendError()), __func__);

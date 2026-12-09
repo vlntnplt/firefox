@@ -121,6 +121,7 @@ StressRunner
 SuicideManager
 System Proxy
 TelemetryModule
+TextEmbedder
 TextGenerator
 Timer
 ToastBgThread
