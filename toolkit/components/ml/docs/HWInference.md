@@ -83,9 +83,11 @@ row. Their counters are independent; a clean shutdown resets the counter.
 Content-driven inference reaches its process through `PContent`, see below. A
 browser consumer calls `HWInferenceProcess::Browser().Acquire()`, sends on
 `Actor()` once its `WhenReady` resolves, and drops its keep-alive when done.
-`TextGenerationParent::ActorDestroy` delays its release by
-`browser.ml.hwinference.browser_idle_shutdown_grace_ms`, allowing a subsequent
-generator to reuse the process. This grace belongs to text generation, not to
+The parent actors of the browser's tasks, `TextGenerationParent` and
+`HWInferenceModelParent`, each hold a keep-alive and hand it to
+`HWInferenceProcess::ReleaseAfterIdleGrace` in `ActorDestroy`. The release is
+delayed by `browser.ml.hwinference.browser_idle_shutdown_grace_ms`, allowing a
+subsequent task to reuse the process. This grace belongs to those tasks, not to
 all users of the process. A dead process's keep-alive is harmless to drop; the
 next acquire launches a fresh process if its restart budget permits.
 
@@ -136,6 +138,22 @@ are driven from that thread. Replies and output deltas dispatch back to the
 actor's event target. Cancellation and shutdown cross the boundary through
 atomic flags. Future engines sharing this process must likewise keep engine
 compute and blocking model operations off the utility main thread.
+
+### Models
+
+`HWInferenceModel` loads one GGUF as an object of its own, for tasks to run on.
+`HWInferenceModelParent::Create` acquires the process, binds the parent side of
+a `PHWInferenceModel` and hands the child side over with the model file, as a
+generator does. `HWInferenceModelChild` reads the weights on a background task
+and reports the outcome with `Ready`; a file no device of the placement can
+load is a load error. The weights are a `LlamaModel`, immutable once loaded and
+reference counted across threads.
+
+In JS the models belong to `GeckoAIService`
+({searchfox}`toolkit/components/ml/GeckoAIService.sys.mjs`), the only caller of
+the interface: it loads a model file once however many tasks use it, drops the
+model with its last user, and unloads everything when `browser.ml.enable` is
+turned off. The utility process keeps no table of models.
 
 ### Devices and placement
 
@@ -386,7 +404,8 @@ The process lifetime and restart policy are covered by `HWInferenceProcessTest`
 and `BrowserHWInferenceProcessTest` in
 {searchfox}`toolkit/components/ml/tests/gtest/TestHWInferenceProcess.cpp`.
 `TextGenerationTest` covers model loading, generation, cancellation, failure,
-and the idle grace with the utility sandbox enabled. Browser tests in
+and the idle grace with the utility sandbox enabled. `HWInferenceModelTest`
+covers a model's load, its failures and its hold on the process. Browser tests in
 {searchfox}`toolkit/components/ml/tests/browser` cover the WebIDL and MLEngine
 surfaces, concurrent generators, profiler markers, and telemetry.
 

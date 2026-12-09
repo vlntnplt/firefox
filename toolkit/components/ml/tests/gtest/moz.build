@@ -8,6 +8,7 @@ Library("mlhwinferencetest")
 
 # Not unified: the files share helper names in their anonymous namespaces.
 SOURCES += [
+    "TestHWInferenceModel.cpp",
     "TestHWInferenceProcess.cpp",
     "TestLlamaBackend.cpp",
     "TestLlamaChatTemplate.cpp",
@@ -17,6 +18,7 @@ SOURCES += [
 
 SOURCE_HEADERS += [
     "EmbedderFixture.h",
+    "HWInferenceGTestUtils.h",
 ]
 
 LOCAL_INCLUDES += [

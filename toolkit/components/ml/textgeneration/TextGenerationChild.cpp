@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "mozilla/hwinference/HWInferenceLog.h"
+#include "mozilla/hwinference/ModelFileUtils.h"
 #include "mozilla/llama/LlamaBackend.h"
 #include "mozilla/CheckedInt.h"
 #include "mozilla/Encoding.h"
@@ -19,16 +20,10 @@
 #include "mozilla/ScopeExit.h"
 #include "mozilla/Span.h"
 #include "mozilla/TimeStamp.h"
-#include "mozilla/UniquePtrExtensions.h"
 #include "mozilla/Utf8.h"
 #include "mozilla/dom/BindingUtils.h"
 #include "mozilla/ml/MLProfilerMarkers.h"
 #include "nsThreadUtils.h"
-
-#ifdef XP_WIN
-#  include <fcntl.h>
-#  include <io.h>
-#endif
 
 namespace mozilla::hwinference {
 
@@ -431,31 +426,9 @@ LoadResult TextGenerationChild::LoadOnThread() {
 
   TimeStamp loadStart = TimeStamp::Now();
 
-  if (!mModel.IsValid()) {
-    return fail("TextGenerator: invalid model file descriptor");
-  }
-
-  // fdopen()/_open_osfhandle() take ownership of the handle: pass a duplicate.
-  UniqueFileHandle dupHandle =
-      DuplicateFileHandle(mModel.ClonePlatformHandle().get());
-  if (!dupHandle) {
-    return fail("TextGenerator: DuplicateFileHandle failed");
-  }
-
-#ifdef XP_WIN
-  int fd = _open_osfhandle(dupHandle.release(), _O_RDONLY);
-  if (fd == -1) {
-    return fail("TextGenerator: _open_osfhandle failed");
-  }
-  FILE* fp = fdopen(fd, "rb");
+  FILE* fp = OpenModelFile(mModel);
   if (!fp) {
-    _close(fd);
-  }
-#else
-  FILE* fp = fdopen(dupHandle.release(), "r");
-#endif
-  if (!fp) {
-    return fail("TextGenerator: fdopen failed");
+    return fail("TextGenerator: failed to open the model file");
   }
   auto closeFp = MakeScopeExit([fp] { fclose(fp); });
 

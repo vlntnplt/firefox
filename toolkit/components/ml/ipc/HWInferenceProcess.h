@@ -40,6 +40,16 @@ class HWInferenceProcess final {
 
   bool IsUp() const;
 
+  // Browser().Acquire() with the launch recorded in the profiler. aReused is
+  // whether the process was already up.
+  static already_AddRefed<ipc::UtilityProcessKeepAlive> AcquireBrowser(
+      bool* aReused = nullptr);
+
+  // Drops aKeepAlive once the idle grace has passed, so that the process
+  // outlives its last user for that long.
+  static void ReleaseAfterIdleGrace(
+      RefPtr<ipc::UtilityProcessKeepAlive>&& aKeepAlive);
+
  private:
   friend class HWInferenceParent;
 

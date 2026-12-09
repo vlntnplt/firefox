@@ -6,9 +6,15 @@
 #ifndef mozilla_hwinference_ModelFileUtils_h
 #define mozilla_hwinference_ModelFileUtils_h
 
+#include <cstdio>
+
 #include "js/RootingAPI.h"
 #include "js/TypeDecls.h"
 #include "nsError.h"
+
+namespace mozilla::dom {
+class Blob;
+}
 
 namespace mozilla::ipc {
 class FileDescriptor;
@@ -17,9 +23,14 @@ class FileDescriptor;
 namespace mozilla::hwinference {
 
 // Duplicates the Blob's descriptor; fails if the Blob is not file-backed.
+nsresult BlobToFileDescriptor(dom::Blob& aBlob, ipc::FileDescriptor* aDesc);
 nsresult BlobJSObjectToFileDescriptor(JSContext* aCx,
                                       JS::Handle<JS::Value> aValue,
                                       ipc::FileDescriptor* aDesc);
+
+// A read stream over a duplicate of aFile for the caller to fclose, null on
+// failure.
+FILE* OpenModelFile(const ipc::FileDescriptor& aFile);
 
 }  // namespace mozilla::hwinference
 

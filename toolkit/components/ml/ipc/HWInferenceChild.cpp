@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "HWInferenceChild.h"
+#include "mozilla/hwinference/HWInferenceModelChild.h"
 #include "mozilla/hwinference/TextGenerationChild.h"
 #include "mozilla/Logging.h"
 #ifdef MOZ_WEBSPEECH
@@ -54,6 +55,21 @@ ipc::IPCResult HWInferenceChild::RecvNewTextGeneration(
     return IPC_FAIL(this, "Failed to bind TextGenerationChild");
   }
   actor->Initialize();
+  return IPC_OK();
+}
+
+ipc::IPCResult HWInferenceChild::RecvNewModel(
+    Endpoint<hwinference::PHWInferenceModelChild>&& aEndpoint,
+    const ipc::FileDescriptor& aFile, const DevicePlacement& aPlacement) {
+  LOGD("[{} - {}]", fmt::ptr(this), __func__);
+
+  RefPtr<HWInferenceModelChild> actor = new HWInferenceModelChild();
+  if (!aEndpoint.Bind(actor)) {
+    LOGE("[{} - {}] Failed to bind HWInferenceModelChild", fmt::ptr(this),
+         __func__);
+    return IPC_FAIL(this, "Failed to bind HWInferenceModelChild");
+  }
+  actor->Load(aFile, aPlacement);
   return IPC_OK();
 }
 

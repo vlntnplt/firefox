@@ -1698,6 +1698,31 @@ function noteIntentionalUtilityCrash(pid) {
     .noteIntentionalCrash(pid);
 }
 
+/** @returns {Promise<number>} 0 when no HWInference process is running. */
+async function hwInferencePid() {
+  const procInfo = await ChromeUtils.requestProcInfo();
+  for (const child of procInfo.children) {
+    if (
+      child.type.startsWith("utility") &&
+      child.utilityActors.some(actor => actor.actorName === "hwInference")
+    ) {
+      return child.pid;
+    }
+  }
+  return 0;
+}
+
+/**
+ * @param {number} pid
+ * @returns {Promise<void>} Resolves once the utility process has gone.
+ */
+async function utilityProcessGone(pid) {
+  await TestUtils.topicObserved(
+    "ipc:utility-shutdown",
+    (subject, data) => parseInt(data, 10) === pid
+  );
+}
+
 /**
  * Checks that a process exists.
  *
@@ -1743,6 +1768,14 @@ const TINYSTORIES_ENGINE_OPTIONS = {
   modelRevision: "main",
   ...TINYSTORIES_CHAOS_THREADS,
 };
+
+// A tiny BERT, see tests/tools/make_test_embedder.py.
+const TEST_EMBEDDER_MODEL = {
+  id: "Mozilla/test-embedder",
+  revision: "main",
+  file: "test-embedder.F32.gguf",
+};
+const TEST_EMBEDDER_DIR = "data/Mozilla/test-embedder/main/";
 
 async function createTinyStoriesGenerator(options = {}) {
   const modelFile = await File.createFromFileName(

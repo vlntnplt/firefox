@@ -11,6 +11,7 @@
 
 #include "mozilla/dom/Blob.h"
 #include "mozilla/dom/Promise.h"
+#include "mozilla/hwinference/HWInferenceParent.h"
 #include "mozilla/hwinference/ModelFileUtils.h"
 #include "mozilla/hwinference/TextGenerationParent.h"
 #include "mozilla/ml/MLProfilerMarkers.h"
@@ -63,18 +64,6 @@ static void MarkFailed(TimeStamp aStart, const nsCString& aPhase,
                   aPhase, aReason);
 }
 
-static DevicePlacement ToDevicePlacement(
-    const dom::HWInferencePlacement& aPlacement) {
-  DevicePlacement placement;
-  for (const nsCString& id : aPlacement.mDevices) {
-    placement.devices().AppendElement(id);
-  }
-  for (dom::HWInferenceDeviceKind kind : aPlacement.mKinds) {
-    placement.kinds().AppendElement(kind);
-  }
-  return placement;
-}
-
 static TextGenerationOptions ResolveTextGenerationOptions(
     const dom::TextGeneratorCreateOptions& aOptions) {
   AssertIsOnMainThread();
@@ -86,19 +75,6 @@ static TextGenerationOptions ResolveTextGenerationOptions(
                                aOptions.mBatchSize, aOptions.mKvCacheDtype,
                                aOptions.mFlashAttn,
                                ToDevicePlacement(aOptions.mPlacement));
-}
-
-static Result<mozilla::ipc::FileDescriptor, const char*> BlobToModelFd(
-    JSContext* aCx, dom::Blob& aModel) {
-  JS::Rooted<JS::Value> blobValue(aCx);
-  if (!GetOrCreateDOMReflector(aCx, &aModel, &blobValue)) {
-    return Err("TextGenerator.create: failed to reflect model Blob");
-  }
-  mozilla::ipc::FileDescriptor modelFd;
-  if (NS_FAILED(BlobJSObjectToFileDescriptor(aCx, blobValue, &modelFd))) {
-    return Err("TextGenerator.create: model Blob is not file-backed");
-  }
-  return modelFd;
 }
 
 static GenerateRequest ToGenerateRequest(
@@ -236,12 +212,12 @@ already_AddRefed<Promise> TextGenerator::Create(
     return promise.forget();
   }
 
-  auto fd = BlobToModelFd(aGlobal.Context(), aModel);
-  if (fd.isErr()) {
-    promise->MaybeRejectWithDataError(nsDependentCString(fd.unwrapErr()));
+  mozilla::ipc::FileDescriptor modelFd;
+  if (NS_FAILED(BlobToFileDescriptor(aModel, &modelFd))) {
+    promise->MaybeRejectWithDataError(
+        "TextGenerator.create: model Blob is not file-backed");
     return promise.forget();
   }
-  mozilla::ipc::FileDescriptor modelFd = fd.unwrap();
   TextGenerationOptions options = ResolveTextGenerationOptions(aOptions);
 
   TimeStamp acquireStart = TimeStamp::Now();

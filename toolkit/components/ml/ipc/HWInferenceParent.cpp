@@ -204,6 +204,26 @@ void HWInferenceParent::StartTextGeneration(
   });
 }
 
+void HWInferenceParent::StartModel(Endpoint<PHWInferenceModelChild>&& aEndpoint,
+                                   const ipc::FileDescriptor& aFile,
+                                   const DevicePlacement& aPlacement) {
+  SendWhenReady([endpoint = std::move(aEndpoint), file = aFile,
+                 placement = aPlacement](HWInferenceParent& aSelf) mutable {
+    return aSelf.SendNewModel(std::move(endpoint), file, placement);
+  });
+}
+
+DevicePlacement ToDevicePlacement(const dom::HWInferencePlacement& aPlacement) {
+  DevicePlacement placement;
+  for (const nsCString& id : aPlacement.mDevices) {
+    placement.devices().AppendElement(id);
+  }
+  for (dom::HWInferenceDeviceKind kind : aPlacement.mKinds) {
+    placement.kinds().AppendElement(kind);
+  }
+  return placement;
+}
+
 void HWInferenceParent::ActorDestroy(ActorDestroyReason aReason) {
   LOGD("{} - reason={}", __func__, static_cast<int>(aReason));
   // A no-op once bound: let go of anyone waiting on an actor that never made it

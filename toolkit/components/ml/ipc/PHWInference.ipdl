@@ -6,6 +6,7 @@
 #ifdef MOZ_WEBSPEECH
 include protocol PSpeechRecognition;
 #endif
+include protocol PHWInferenceModel;
 include protocol PTextGeneration;
 include protocol PUtilityProcess;
 
@@ -88,6 +89,11 @@ protocol PHWInference
     async NewTextGeneration(Endpoint<PTextGenerationChild> endpoint,
                             FileDescriptor model,
                             TextGenerationOptions options);
+
+    // Same for a model that tasks then run on, see PHWInferenceModel.
+    async NewModel(Endpoint<PHWInferenceModelChild> endpoint,
+                   FileDescriptor file,
+                   DevicePlacement placement);
 
     async ListDevices() returns (DeviceDescriptor[] devices);
 

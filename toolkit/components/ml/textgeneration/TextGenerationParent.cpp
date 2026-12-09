@@ -5,15 +5,11 @@
 
 #include "TextGenerationParent.h"
 
-#include "mozilla/StaticPrefs_browser.h"
-#include "nsThreadUtils.h"
-
 #include "mozilla/hwinference/HWInferenceProcess.h"
 #include "mozilla/hwinference/HWInferenceLog.h"
 #include "mozilla/hwinference/HWInferenceParent.h"
 #include "mozilla/ipc/Endpoint.h"
 #include "mozilla/ipc/UtilityProcessManager.h"
-#include "mozilla/ml/MLProfilerMarkers.h"
 
 namespace mozilla::hwinference {
 
@@ -30,34 +26,13 @@ TextGenerationParent::~TextGenerationParent() = default;
 already_AddRefed<TextGenerationParent> TextGenerationParent::Create(
     const ipc::FileDescriptor& aModel, const TextGenerationOptions& aOptions) {
   AssertIsOnMainThread();
-  const bool processReused = HWInferenceProcess::Browser().IsUp();
-  const TimeStamp spawnStart = TimeStamp::Now();
+  bool processReused = false;
   RefPtr<ipc::UtilityProcessKeepAlive> keepAlive =
-      HWInferenceProcess::Browser().Acquire();
+      HWInferenceProcess::AcquireBrowser(&processReused);
   if (!keepAlive) {
-    LOGD("{} - the browser HWInference process failed to launch", __func__);
-    PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
-                    MarkerTiming::IntervalUntilNowFrom(spawnStart),
-                    MLFailedMarker, "process spawn"_ns, "launch refused"_ns);
     return nullptr;
   }
   RefPtr<HWInferenceParent> process = HWInferenceProcess::Browser().Actor();
-  if (!processReused) {
-    process->WhenReady()->Then(
-        GetMainThreadSerialEventTarget(), __func__,
-        [spawnStart]() {
-          PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
-                          MarkerTiming::IntervalUntilNowFrom(spawnStart),
-                          MLProcessSpawnMarker,
-                          (TimeStamp::Now() - spawnStart).ToMilliseconds());
-        },
-        [spawnStart]() {
-          PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
-                          MarkerTiming::IntervalUntilNowFrom(spawnStart),
-                          MLFailedMarker, "process spawn"_ns,
-                          "process never came up"_ns);
-        });
-  }
 
   ipc::Endpoint<PTextGenerationParent> parentEnd;
   ipc::Endpoint<PTextGenerationChild> childEnd;
@@ -104,42 +79,6 @@ ipc::IPCResult TextGenerationParent::RecvDelta(const nsCString& aText) {
   return IPC_OK();
 }
 
-static void DropKeepAlive(RefPtr<ipc::UtilityProcessKeepAlive>&& aKeepAlive,
-                          TimeStamp aReleased, uint32_t aGraceMs) {
-  WeakPtr<ipc::UtilityProcessKeepAlive> weak = aKeepAlive.get();
-  aKeepAlive = nullptr;
-  const bool retired = !weak.get();
-  LOGD("DropKeepAlive - keep-alive dropped, process {}",
-       retired ? "retired" : "still in use");
-  PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
-                  MarkerTiming::IntervalUntilNowFrom(aReleased),
-                  MLProcessReleaseMarker, aGraceMs, retired);
-}
-
-static void ReleaseAfterIdleGrace(
-    RefPtr<ipc::UtilityProcessKeepAlive>&& aKeepAlive) {
-  AssertIsOnMainThread();
-
-  const TimeStamp released = TimeStamp::Now();
-  const uint32_t graceMs =
-      StaticPrefs::browser_ml_hwinference_browser_idle_shutdown_grace_ms();
-  if (!graceMs) {
-    DropKeepAlive(std::move(aKeepAlive), released, graceMs);
-    return;
-  }
-
-  LOGD("{} - dropping the keep-alive in {}ms", __func__, graceMs);
-  // The runnable owns the keep-alive until the grace expires or shutdown
-  // discards pending main-thread work.
-  NS_DelayedDispatchToCurrentThread(
-      NS_NewRunnableFunction(
-          "hwinference::TextGenerationParent::ReleaseAfterIdleGrace",
-          [keepAlive = std::move(aKeepAlive), released, graceMs]() mutable {
-            DropKeepAlive(std::move(keepAlive), released, graceMs);
-          }),
-      graceMs);
-}
-
 void TextGenerationParent::ActorDestroy(ActorDestroyReason aReason) {
   LOGD("[{} - {}]", fmt::ptr(this), __func__);
   if (mLoaded.isNothing() && mLoadFailure.isNothing()) {
@@ -147,7 +86,7 @@ void TextGenerationParent::ActorDestroy(ActorDestroyReason aReason) {
                                     "TextGenerator: actor destroyed"_ns});
     mReadyPromise.RejectIfExists(*mLoadFailure, __func__);
   }
-  ReleaseAfterIdleGrace(std::move(mKeepAlive));
+  HWInferenceProcess::ReleaseAfterIdleGrace(std::move(mKeepAlive));
 }
 
 #undef LOGD

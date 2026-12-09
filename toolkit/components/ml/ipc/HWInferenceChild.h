@@ -30,6 +30,10 @@ class HWInferenceChild final : public PHWInferenceChild {
       Endpoint<hwinference::PTextGenerationChild>&& aEndpoint,
       const ipc::FileDescriptor& aModel, const TextGenerationOptions& aOptions);
 
+  mozilla::ipc::IPCResult RecvNewModel(
+      Endpoint<hwinference::PHWInferenceModelChild>&& aEndpoint,
+      const ipc::FileDescriptor& aFile, const DevicePlacement& aPlacement);
+
   mozilla::ipc::IPCResult RecvListDevices(ListDevicesResolver&& aResolver);
 
   RefPtr<IsModelAvailablePromise> SendIsModelAvailable(const nsCString& aTask,

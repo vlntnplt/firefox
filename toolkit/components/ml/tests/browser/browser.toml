@@ -62,10 +62,14 @@ skip-if = [
   "verify",
 ]
 
+["browser_ml_gecko_ai_service.js"]
+
 ["browser_ml_hwinference_device_discovery.js"]
 skip-if = [
   "macos_vm", # Bug 2088997 - fails only on the macOS tart VMs
 ]
+
+["browser_ml_hwinference_model.js"]
 
 ["browser_ml_hwinference_process.js"]
 skip-if = [

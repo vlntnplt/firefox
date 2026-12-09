@@ -1,0 +1,38 @@
+/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+include HWInferenceDeviceTypes;
+
+namespace mozilla {
+namespace hwinference {
+
+struct ModelLoaded {
+  // Id of the device that loaded the model, see HWInferenceDevice.
+  nsCString device;
+  HWInferenceDeviceKind deviceKind;
+};
+
+struct ModelLoadError {
+  nsCString message;
+};
+
+union ModelLoadResult {
+  ModelLoaded;
+  ModelLoadError;
+};
+
+// One model loaded in an HWInference process, for tasks to run on. Toplevel
+// and bootstrapped by PHWInference::NewModel, like PTextGeneration; the parent
+// side ends it with Close().
+[ChildProc=Utility]
+async protocol PHWInferenceModel
+{
+parent:
+  // Sent exactly once, when the load finishes.
+  async Ready(ModelLoadResult result);
+};
+
+}  // namespace hwinference
+}  // namespace mozilla
