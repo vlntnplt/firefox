@@ -9,11 +9,15 @@ with Files("**"):
 
 EXPORTS.mozilla.dom += [
     "HWInference.h",
+    "HWInferenceModel.h",
 ]
 
 EXPORTS.mozilla.hwinference += [
     "HWInferenceChild.h",
+    "HWInferenceFailure.h",
     "HWInferenceLog.h",
+    "HWInferenceModelChild.h",
+    "HWInferenceModelParent.h",
     "HWInferenceParent.h",
     "HWInferenceProcess.h",
     "HWInferenceTypes.h",
@@ -23,6 +27,10 @@ EXPORTS.mozilla.hwinference += [
 UNIFIED_SOURCES += [
     "HWInference.cpp",
     "HWInferenceChild.cpp",
+    "HWInferenceFailure.cpp",
+    "HWInferenceModel.cpp",
+    "HWInferenceModelChild.cpp",
+    "HWInferenceModelParent.cpp",
     "HWInferenceParent.cpp",
     "HWInferenceProcess.cpp",
     "ModelFileUtils.cpp",
@@ -30,6 +38,8 @@ UNIFIED_SOURCES += [
 
 IPDL_SOURCES = [
     "HWInferenceDeviceTypes.ipdlh",
+    "HWInferenceErrorTypes.ipdlh",
+    "PHWInferenceModel.ipdl",
 ]
 
 PREPROCESSED_IPDL_SOURCES = [

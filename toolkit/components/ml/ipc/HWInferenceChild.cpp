@@ -4,12 +4,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "HWInferenceChild.h"
+#include "mozilla/hwinference/HWInferenceModelChild.h"
 #include "mozilla/hwinference/TextGenerationChild.h"
 #include "mozilla/Logging.h"
 #ifdef MOZ_WEBSPEECH
 #  include "mozilla/hwinference/SpeechRecognitionParent.h"
 #endif
-#include "mozilla/llama/LlamaBackend.h"
+#include "mozilla/llama/LlamaModel.h"
 #include "mozilla/llama/LlamaRuntimeLinker.h"
 #include "nsThreadUtils.h"
 
@@ -54,6 +55,20 @@ ipc::IPCResult HWInferenceChild::RecvNewTextGeneration(
     return IPC_FAIL(this, "Failed to bind TextGenerationChild");
   }
   actor->Initialize();
+  return IPC_OK();
+}
+
+already_AddRefed<PHWInferenceModelChild>
+HWInferenceChild::AllocPHWInferenceModelChild(
+    const ipc::FileDescriptor& aFile, const DevicePlacement& aPlacement) {
+  return MakeAndAddRef<HWInferenceModelChild>();
+}
+
+ipc::IPCResult HWInferenceChild::RecvPHWInferenceModelConstructor(
+    PHWInferenceModelChild* aActor, const ipc::FileDescriptor& aFile,
+    const DevicePlacement& aPlacement) {
+  LOGD("[{} - {}]", fmt::ptr(this), __func__);
+  static_cast<HWInferenceModelChild*>(aActor)->Load(aFile, aPlacement);
   return IPC_OK();
 }
 

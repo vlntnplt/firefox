@@ -136,6 +136,7 @@ WEBIDL_FILES += [
 if CONFIG["MOZ_WIDGET_TOOLKIT"] != "android":
     WEBIDL_FILES += [
         "HWInference.webidl",
+        "HWInferenceModel.webidl",
         "TextGenerator.webidl",
     ]
 

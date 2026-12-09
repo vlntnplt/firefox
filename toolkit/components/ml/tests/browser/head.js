@@ -1698,6 +1698,42 @@ function noteIntentionalUtilityCrash(pid) {
     .noteIntentionalCrash(pid);
 }
 
+/** @returns {Promise<number>} */
+async function hwInferencePid() {
+  const procInfo = await ChromeUtils.requestProcInfo();
+  for (const child of procInfo.children) {
+    if (
+      child.type.startsWith("utility") &&
+      child.utilityActors.some(actor => actor.actorName === "hwInference")
+    ) {
+      return child.pid;
+    }
+  }
+  return 0;
+}
+
+/**
+ * @param {number} pid
+ * @returns {Promise<void>}
+ */
+async function utilityProcessGone(pid) {
+  const { promise, resolve } = Promise.withResolvers();
+  const observer = (subject, topic, data) => {
+    if (parseInt(data, 10) === pid) {
+      resolve();
+    }
+  };
+  Services.obs.addObserver(observer, "ipc:utility-shutdown");
+  try {
+    const { children } = await ChromeUtils.requestProcInfo();
+    if (children.some(child => child.pid === pid)) {
+      await promise;
+    }
+  } finally {
+    Services.obs.removeObserver(observer, "ipc:utility-shutdown");
+  }
+}
+
 /**
  * Checks that a process exists.
  *
@@ -1743,6 +1779,13 @@ const TINYSTORIES_ENGINE_OPTIONS = {
   modelRevision: "main",
   ...TINYSTORIES_CHAOS_THREADS,
 };
+
+const TEST_EMBEDDER_MODEL = {
+  id: "Mozilla/test-embedder",
+  revision: "main",
+  file: "test-embedder.F32.gguf",
+};
+const TEST_EMBEDDER_DIR = "data/Mozilla/test-embedder/main/";
 
 async function createTinyStoriesGenerator(options = {}) {
   const modelFile = await File.createFromFileName(

@@ -9,19 +9,6 @@ const { ProfilerTestUtils } = ChromeUtils.importESModule(
   "resource://testing-common/ProfilerTestUtils.sys.mjs"
 );
 
-async function hwInferencePid() {
-  const procInfo = await ChromeUtils.requestProcInfo();
-  for (const child of procInfo.children) {
-    if (
-      child.type.startsWith("utility") &&
-      child.utilityActors.some(actor => actor.actorName === "hwInference")
-    ) {
-      return child.pid;
-    }
-  }
-  return 0;
-}
-
 add_task(async function test_hwinference_crash_and_respawn() {
   const { cleanup } = await setup();
   try {

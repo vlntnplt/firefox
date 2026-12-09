@@ -11,6 +11,7 @@
 #include "ipc/EnumSerializer.h"
 #include "mozilla/dom/BindingIPCUtils.h"
 #include "mozilla/dom/HWInferenceBinding.h"
+#include "mozilla/llama/LlamaError.h"
 
 namespace mozilla::hwinference {
 
@@ -33,6 +34,12 @@ struct ParamTraits<mozilla::hwinference::ModelInstallResult>
           mozilla::hwinference::ModelInstallResult,
           mozilla::hwinference::ModelInstallResult::Installed,
           mozilla::hwinference::ModelInstallResult::Failed> {};
+
+template <>
+struct ParamTraits<mozilla::llama::ErrorKind>
+    : public ContiguousEnumSerializerInclusive<
+          mozilla::llama::ErrorKind, mozilla::llama::ErrorKind::Failed,
+          mozilla::llama::ErrorKind::BadData> {};
 
 template <>
 struct ParamTraits<mozilla::dom::HWInferenceDeviceKind>

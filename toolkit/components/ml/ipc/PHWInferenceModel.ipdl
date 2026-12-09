@@ -1,0 +1,39 @@
+/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+include protocol PHWInference;
+
+include HWInferenceDeviceTypes;
+include HWInferenceErrorTypes;
+
+namespace mozilla {
+namespace hwinference {
+
+struct ModelLoaded {
+  nsCString device;
+  HWInferenceDeviceKind deviceKind;
+};
+
+union ModelLoadResult {
+  ModelLoaded;
+  BackendError;
+};
+
+// A model loaded in the HWInference process. Deleting the actor releases the
+// handle: the weights live until the last consumer created with it goes.
+[ChildProc=Utility]
+async protocol PHWInferenceModel
+{
+  manager PHWInference;
+
+parent:
+  async Ready(ModelLoadResult result);
+
+child:
+  async __delete__();
+};
+
+}  // namespace hwinference
+}  // namespace mozilla

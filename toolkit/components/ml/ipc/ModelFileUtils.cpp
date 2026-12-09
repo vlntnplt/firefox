@@ -30,6 +30,40 @@ namespace mozilla::hwinference {
 extern LazyLogModule gHWInferenceLog;
 #define LOGE(...) MOZ_LOG_FMT(gHWInferenceLog, LogLevel::Error, __VA_ARGS__)
 
+nsresult BlobToFileDescriptor(dom::Blob& aBlob, ipc::FileDescriptor* aDesc) {
+  ErrorResult errorResult;
+  nsCOMPtr<nsIInputStream> stream;
+  aBlob.CreateInputStream(getter_AddRefs(stream), errorResult);
+  if (errorResult.Failed()) {
+    LOGE("{} - ERROR: Failed to create input stream from blob", __func__);
+    errorResult.SuppressException();
+    return NS_ERROR_UNEXPECTED;
+  }
+
+  nsCOMPtr<nsIFileMetadata> fileMetadata = do_QueryInterface(stream);
+  if (!fileMetadata) {
+    LOGE("{} - ERROR: Stream doesn't support nsIFileMetadata", __func__);
+    return NS_ERROR_UNEXPECTED;
+  }
+
+  PRFileDesc* fileDesc;
+  nsresult getRv = fileMetadata->GetFileDescriptor(&fileDesc);
+  if (NS_FAILED(getRv)) {
+    LOGE("{} - ERROR: GetFileDescriptor failed: {}", __func__, getRv);
+    return getRv;
+  }
+
+  ipc::FileDescriptor fd(ipc::FileDescriptor::PlatformHandleType(
+      PR_FileDesc2NativeHandle(fileDesc)));
+  if (!fd.IsValid()) {
+    LOGE("{} - ERROR: Failed to get native handle", __func__);
+    return NS_ERROR_UNEXPECTED;
+  }
+
+  *aDesc = std::move(fd);
+  return NS_OK;
+}
+
 nsresult BlobJSObjectToFileDescriptor(JSContext* aCx,
                                       JS::Handle<JS::Value> aValue,
                                       ipc::FileDescriptor* aDesc) {
@@ -43,42 +77,7 @@ nsresult BlobJSObjectToFileDescriptor(JSContext* aCx,
     LOGE("BlobJSObjectToFileDescriptor - ERROR: Failed to unwrap Blob: {}", rv);
     return rv;
   }
-
-  ErrorResult errorResult;
-  nsCOMPtr<nsIInputStream> stream;
-  blob->CreateInputStream(getter_AddRefs(stream), errorResult);
-  if (errorResult.Failed()) {
-    LOGE(
-        "BlobJSObjectToFileDescriptor - ERROR: Failed to create input stream "
-        "from blob");
-    return NS_ERROR_UNEXPECTED;
-  }
-
-  nsCOMPtr<nsIFileMetadata> fileMetadata = do_QueryInterface(stream);
-  if (!fileMetadata) {
-    LOGE(
-        "BlobJSObjectToFileDescriptor - ERROR: Stream doesn't support "
-        "nsIFileMetadata");
-    return NS_ERROR_UNEXPECTED;
-  }
-
-  PRFileDesc* fileDesc;
-  nsresult getRv = fileMetadata->GetFileDescriptor(&fileDesc);
-  if (NS_FAILED(getRv)) {
-    LOGE("BlobJSObjectToFileDescriptor - ERROR: GetFileDescriptor failed: {}",
-         getRv);
-    return getRv;
-  }
-
-  ipc::FileDescriptor fd(ipc::FileDescriptor::PlatformHandleType(
-      PR_FileDesc2NativeHandle(fileDesc)));
-  if (!fd.IsValid()) {
-    LOGE("BlobJSObjectToFileDescriptor - ERROR: Failed to get native handle");
-    return NS_ERROR_UNEXPECTED;
-  }
-
-  *aDesc = std::move(fd);
-  return NS_OK;
+  return BlobToFileDescriptor(*blob, aDesc);
 }
 
 Result<FILE*, const char*> OpenModelFile(const ipc::FileDescriptor& aFile) {

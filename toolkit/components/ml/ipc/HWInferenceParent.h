@@ -19,6 +19,7 @@ struct HWInferencePlacement;
 
 namespace mozilla::hwinference {
 
+class HWInferenceModelParent;
 class HWInferenceProcess;
 
 // Main-process side of PHWInference, bound to one process for its lifetime.
@@ -66,6 +67,11 @@ class HWInferenceParent final : public PHWInferenceParent {
   void StartTextGeneration(Endpoint<PTextGenerationChild>&& aEndpoint,
                            const ipc::FileDescriptor& aModel,
                            const TextGenerationOptions& aOptions);
+
+  // Constructs aModel once bound, or tells it the launch failed.
+  void StartModel(HWInferenceModelParent* aModel,
+                  const ipc::FileDescriptor& aFile,
+                  const DevicePlacement& aPlacement);
 
  private:
   friend PHWInferenceParent;

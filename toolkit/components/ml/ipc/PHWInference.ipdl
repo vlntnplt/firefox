@@ -6,6 +6,7 @@
 #ifdef MOZ_WEBSPEECH
 include protocol PSpeechRecognition;
 #endif
+include protocol PHWInferenceModel;
 include protocol PTextGeneration;
 include protocol PUtilityProcess;
 
@@ -39,6 +40,7 @@ union GetModelFileResult
 protocol PHWInference
 {
   manager PUtilityProcess;
+  manages PHWInferenceModel;
 
   parent:
     // id is an abstract, task-defined model id. HWInference looks up the
@@ -88,6 +90,8 @@ protocol PHWInference
     async NewTextGeneration(Endpoint<PTextGenerationChild> endpoint,
                             FileDescriptor model,
                             TextGenerationOptions options);
+
+    async PHWInferenceModel(FileDescriptor file, DevicePlacement placement);
 
     async ListDevices() returns (DeviceDescriptor[] devices);
 

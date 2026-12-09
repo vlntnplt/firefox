@@ -9,6 +9,7 @@
 #include "mozilla/StaticPtr.h"
 #include "nsTHashSet.h"
 #include "HWInferenceLog.h"
+#include "HWInferenceModelParent.h"
 #include "HWInferenceParent.h"
 #include "HWInferenceProcess.h"
 #include "mozilla/dom/Blob.h"
@@ -202,6 +203,20 @@ void HWInferenceParent::StartTextGeneration(
                  options = aOptions](HWInferenceParent& aSelf) mutable {
     return aSelf.SendNewTextGeneration(std::move(endpoint), model, options);
   });
+}
+
+void HWInferenceParent::StartModel(HWInferenceModelParent* aModel,
+                                   const ipc::FileDescriptor& aFile,
+                                   const DevicePlacement& aPlacement) {
+  WhenReady()->Then(
+      GetMainThreadSerialEventTarget(), __func__,
+      [self = RefPtr{this}, model = RefPtr{aModel}, file = aFile,
+       placement = aPlacement]() {
+        if (!model->IsClosed()) {
+          (void)self->SendPHWInferenceModelConstructor(model, file, placement);
+        }
+      },
+      [model = RefPtr{aModel}]() { model->LaunchFailed(); });
 }
 
 DevicePlacement ToDevicePlacement(const dom::HWInferencePlacement& aPlacement) {

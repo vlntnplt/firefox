@@ -67,6 +67,8 @@ skip-if = [
   "macos_vm", # Bug 2088997 - fails only on the macOS tart VMs
 ]
 
+["browser_ml_hwinference_model.js"]
+
 ["browser_ml_hwinference_process.js"]
 skip-if = [
   "tsan && verify", # Profiler sampler data races under repeated runs
