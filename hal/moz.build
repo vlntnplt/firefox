@@ -51,10 +51,10 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "android":
     ]
 elif CONFIG["OS_TARGET"] == "Linux":
     UNIFIED_SOURCES += [
-        "fallback/FallbackHeterogeneousCpuInfo.cpp",
         "fallback/FallbackScreenConfiguration.cpp",
         "fallback/FallbackSensor.cpp",
         "fallback/FallbackVibration.cpp",
+        "linux/LinuxHeterogeneousCpuInfo.cpp",
         "linux/LinuxProcessPriority.cpp",
     ]
     if CONFIG["MOZ_ENABLE_DBUS"]:
