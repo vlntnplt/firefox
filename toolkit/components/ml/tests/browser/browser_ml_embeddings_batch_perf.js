@@ -62,6 +62,14 @@ add_setup(async function select_the_pinned_backend() {
       set: [["browser.ml.embedGen.useLlamaCpp", true]],
     });
   }
+  const mlUtils = Cc["@mozilla.org/ml-utils;1"].getService(Ci.nsIMLUtils);
+  const cpu = await Services.sysinfo.processInfo;
+  info(
+    `CPU: ${cpu.count} logical, ${cpu.cores} physical, big/medium/little ` +
+      `${cpu.pcount}/${cpu.mcount}/${cpu.ecount}, optimal ` +
+      `${mlUtils.getOptimalCPUConcurrency()}, MOZ_EMBED_THREADS ` +
+      `${Services.env.get("MOZ_EMBED_THREADS") || "unset"}`
+  );
 });
 
 /**

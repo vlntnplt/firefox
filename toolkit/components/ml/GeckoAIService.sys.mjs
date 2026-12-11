@@ -597,6 +597,7 @@ export const GeckoAIService = {
       throw new TypeError("GeckoAIService.embed: numThreads is required");
     }
     checkUse("embed", { featureId, ttlMs, flowId });
+    numThreads = Number(Services.env.get("MOZ_EMBED_THREADS")) || numThreads;
 
     const key = JSON.stringify([purpose, lazy.modelKey(model), numThreads]);
     let context = embedders.get(key);

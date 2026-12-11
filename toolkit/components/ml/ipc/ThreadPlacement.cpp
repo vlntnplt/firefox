@@ -5,6 +5,10 @@
 
 #include "ThreadPlacement.h"
 
+#include "nsCharSeparatedTokenizer.h"
+#include "nsString.h"
+#include "prenv.h"
+
 #ifdef XP_LINUX
 #  include <sched.h>
 #endif
@@ -14,6 +18,16 @@ namespace mozilla::hwinference {
 nsTArray<uint32_t> PerformanceCpus(
     const Maybe<hal::HeterogeneousCpuInfo>& aInfo) {
   nsTArray<uint32_t> cpus;
+  if (const char* forced = PR_GetEnv("MOZ_EMBED_CPUS")) {
+    for (const nsACString& cpu : nsDependentCString(forced).Split(',')) {
+      nsresult rv;
+      const int32_t value = nsCString(cpu).ToInteger(&rv);
+      if (NS_SUCCEEDED(rv) && value >= 0) {
+        cpus.AppendElement(static_cast<uint32_t>(value));
+      }
+    }
+    return cpus;
+  }
   if (!aInfo ||
       (aInfo->mMediumCpus.IsEmpty() && aInfo->mLittleCpus.IsEmpty())) {
     return cpus;
