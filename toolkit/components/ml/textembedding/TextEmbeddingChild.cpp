@@ -7,6 +7,7 @@
 
 #include "mozilla/hwinference/HWInferenceLog.h"
 #include "mozilla/hwinference/HWInferenceResources.h"
+#include "mozilla/hwinference/ThreadPlacement.h"
 #include "mozilla/llama/LlamaEmbedder.h"
 #include "mozilla/ml/MLProfilerMarkers.h"
 #include "nsThreadUtils.h"
@@ -52,15 +53,17 @@ EmbedderCreateResult TextEmbeddingChild::CreateOnThread() {
   MOZ_ASSERT(mThread->IsOnCurrentThread());
   llama::LlamaEmbedderOptions options;
   options.mNumThreads = mOptions.numThreads();
+  options.mCpus = CpusToPin(mOptions.numThreads(), mOptions.cpus());
+  mPinned = !options.mCpus.IsEmpty();
   auto created = llama::LlamaEmbedder::Create(mModel, options);
   if (created.isErr()) {
     llama::Error error = created.unwrapErr();
     return BackendError(error.mKind, error.mMessage);
   }
   mEmbedder = created.unwrap();
-  LOGD("[{} - {}] {} dimensions, {} tokens, {} threads", fmt::ptr(this),
-       __func__, mEmbedder->Dimension(), mEmbedder->ContextSize(),
-       mOptions.numThreads());
+  LOGD("[{} - {}] {} dimensions, {} tokens, {} threads on {} CPUs",
+       fmt::ptr(this), __func__, mEmbedder->Dimension(),
+       mEmbedder->ContextSize(), mOptions.numThreads(), options.mCpus.Length());
   return EmbedderCreated(mEmbedder->Dimension());
 }
 
@@ -93,7 +96,7 @@ EmbedResponse TextEmbeddingChild::EmbedOnThread(
                   MarkerTiming::IntervalUntilNowFrom(start), MLEmbedMarker,
                   ProfilerString8View(mOptions.purpose()),
                   static_cast<uint32_t>(aTexts.Length()), inputTokens,
-                  mOptions.numThreads());
+                  mOptions.numThreads(), mPinned);
   return EmbedResult(std::move(embeddings), inputTokens,
                      ResourceUsage(resourcesBefore, SampleResources()));
 }

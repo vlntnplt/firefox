@@ -264,6 +264,7 @@ struct MLEmbedMarker : public BaseMarkerType<MLEmbedMarker> {
       {"inputTokens", MS::InputType::Uint32, "Input tokens",
        MS::Format::Integer},
       {"threads", MS::InputType::Uint32, "Threads", MS::Format::Integer},
+      {"pinned", MS::InputType::Boolean, "Pinned", MS::Format::Integer},
   };
   static constexpr MS::Location Locations[] = {MS::Location::MarkerChart,
                                                MS::Location::MarkerTable};

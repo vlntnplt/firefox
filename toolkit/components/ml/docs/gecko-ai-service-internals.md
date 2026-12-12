@@ -57,6 +57,8 @@ Policy lives in one place. `HWInferenceModel` and `TextEmbedder` are handles tha
 `toolkit/components/ml/backends/llama/LlamaEmbedder.*`
 : The `llama_context` of text embedding: tokenizing, pooling and normalizing.
 
+{searchfox}`toolkit/components/ml/ipc/ThreadPlacement.cpp`
+: Which CPUs the threads of a context may run on. Not specific to embedding.
 
 ## Invariants
 
@@ -202,6 +204,14 @@ sequenceDiagram
 
 The `llama_context` is sized for the longest text it has run, rounded up to a power of two, between 128 tokens and the model's limit. A longer text makes `LlamaEmbedder` replace its context with a larger one. The context never shrinks, so the memory stays until the context is closed.
 
+### Thread placement
+
+The threads of a context get a CPU affinity for the performance cores, when the machine has both performance and other cores, and at least `numThreads` performance cores. Otherwise they are left to the scheduler. It is a preference, not a guarantee.
+
+- The parent process lists the performance cores (`PerformanceCpus`), and the HWInference process decides whether to pin (`CpusToPin`). Both are in `ThreadPlacement.cpp`.
+- On Linux, only the cores the process may run on are counted.
+- The affinity takes effect on Linux and Windows. llama.cpp ignores it on macOS.
+- The `pinned` field of the profiler marker says whether pinning was requested.
 
 ## Adding a task
 

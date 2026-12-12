@@ -11,6 +11,10 @@
 #include <stdio.h>
 #include <thread>
 
+#ifdef XP_LINUX
+#  include <sched.h>
+#endif
+
 using namespace mozilla;
 using namespace mozilla::llama;
 using namespace mozilla::hwinference::test;
@@ -126,6 +130,46 @@ TEST(LlamaEmbedder, RejectsAThreadCountOfZero)
   options.mNumThreads = 0;
   EXPECT_TRUE(LlamaEmbedder::Create(model, options).isErr());
 }
+
+TEST(LlamaEmbedder, RejectsACpuOutOfRange)
+{
+  RefPtr<LlamaModel> model = LoadModel();
+  ASSERT_TRUE(model);
+  LlamaEmbedderOptions options;
+  options.mCpus.AppendElement(GGML_MAX_N_THREADS);
+  EXPECT_TRUE(LlamaEmbedder::Create(model, options).isErr());
+}
+
+#ifdef XP_LINUX
+TEST(LlamaEmbedder, StaysOnItsCpus)
+{
+  RefPtr<LlamaModel> model = LoadModel();
+  ASSERT_TRUE(model);
+
+  cpu_set_t allowed;
+  ASSERT_EQ(sched_getaffinity(0, sizeof(allowed), &allowed), 0);
+  uint32_t cpu = 0;
+  while (!CPU_ISSET(cpu, &allowed)) {
+    cpu++;
+  }
+
+  bool embedded = false;
+  cpu_set_t used;
+  CPU_ZERO(&used);
+  std::thread thread([&] {
+    LlamaEmbedderOptions options;
+    options.mCpus.AppendElement(cpu);
+    auto embedder = LlamaEmbedder::Create(model, options);
+    embedded = embedder.isOk() && embedder.inspect()->Embed("pinned"_ns).isOk();
+    sched_getaffinity(0, sizeof(used), &used);
+  });
+  thread.join();
+
+  EXPECT_TRUE(embedded);
+  EXPECT_EQ(CPU_COUNT(&used), 1);
+  EXPECT_TRUE(CPU_ISSET(cpu, &used));
+}
+#endif
 
 TEST(LlamaEmbedder, ContextsShareOneModelAcrossThreads)
 {

@@ -51,6 +51,7 @@ class TextEmbeddingChild final : public PTextEmbeddingChild {
   RefPtr<llama::LlamaModel> mModel;
   UniquePtr<llama::LlamaEmbedder> mEmbedder;
 
+  bool mPinned = false;
   Atomic<bool> mShutdown{false};
 };
 

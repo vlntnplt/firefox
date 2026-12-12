@@ -14,6 +14,7 @@
 #include "mozilla/dom/ScriptSettings.h"
 #include "mozilla/dom/TypedArray.h"
 #include "mozilla/hwinference/TextEmbeddingParent.h"
+#include "mozilla/hwinference/ThreadPlacement.h"
 
 using namespace mozilla::hwinference;
 
@@ -65,7 +66,8 @@ already_AddRefed<Promise> TextEmbedder::Create(
     return promise.forget();
   }
   auto created = TextEmbeddingParent::Create(
-      *model, TextEmbeddingOptions(numThreads, aOptions.mPurpose));
+      *model,
+      TextEmbeddingOptions(numThreads, PerformanceCpus(), aOptions.mPurpose));
   if (created.isErr()) {
     created.unwrapErr().Reject(*promise);
     return promise.forget();

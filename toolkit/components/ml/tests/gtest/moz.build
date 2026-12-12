@@ -15,6 +15,7 @@ SOURCES += [
     "TestLlamaEmbedder.cpp",
     "TestTextEmbedding.cpp",
     "TestTextGeneration.cpp",
+    "TestThreadPlacement.cpp",
 ]
 
 SOURCE_HEADERS += [
@@ -35,5 +36,9 @@ TEST_HARNESS_FILES.gtest += [
 ]
 
 include("/ipc/chromium/chromium-config.mozbuild")
+
+# GCC has a false-positive -Wstringop-overread warning at copying an empty nsTArray.
+if CONFIG["CC_TYPE"] == "gcc":
+    CXXFLAGS += ["-Wno-stringop-overread"]
 
 FINAL_LIBRARY = "xul-gtest"

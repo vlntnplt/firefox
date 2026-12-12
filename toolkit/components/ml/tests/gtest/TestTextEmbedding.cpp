@@ -26,10 +26,12 @@ RefPtr<HWInferenceModelParent> LoadModel(
   return model;
 }
 
-RefPtr<TextEmbeddingParent> CreateEmbedder(HWInferenceModelParent& aModel) {
+RefPtr<TextEmbeddingParent> CreateEmbedder(
+    HWInferenceModelParent& aModel,
+    nsTArray<uint32_t>&& aCpus = nsTArray<uint32_t>()) {
   auto actor = TextEmbeddingParent::Create(
-      aModel,
-      TextEmbeddingOptions(/* numThreads */ 2, /* purpose */ "gtest"_ns));
+      aModel, TextEmbeddingOptions(/* numThreads */ 2, std::move(aCpus),
+                                   /* purpose */ "gtest"_ns));
   if (actor.isErr()) {
     return nullptr;
   }
@@ -111,6 +113,21 @@ TEST_F(TextEmbeddingTest, EmbedsTheReference) {
   ExpectProcessGone("last embedder gone but the HWInference process survived");
 }
 
+TEST_F(TextEmbeddingTest, EmbedsOnGivenCpus) {
+  RefPtr<HWInferenceModelParent> model = LoadModel();
+  ASSERT_TRUE(model);
+  RefPtr<TextEmbeddingParent> embedder =
+      CreateEmbedder(*model, nsTArray<uint32_t>{0, 1});
+  ASSERT_TRUE(embedder);
+
+  ExpectMatchesReference(WaitForEmbeddings(embedder->SendEmbed(
+                             Texts(*mReference), mReference->mMaxTokens)),
+                         *mReference);
+
+  embedder->Close();
+  model->Close();
+}
+
 TEST_F(TextEmbeddingTest, EmbeddersOnOneModelRunAtOnce) {
   RefPtr<HWInferenceModelParent> model = LoadModel();
   ASSERT_TRUE(model);
@@ -166,7 +183,9 @@ TEST_F(TextEmbeddingTest, EmbedderOutlivesItsModel) {
   ASSERT_TRUE(SpinUntil("Model closed", kStepTimeoutSeconds,
                         [&] { return !model->CanSend(); }));
   auto late = TextEmbeddingParent::Create(
-      *model, TextEmbeddingOptions(/* numThreads */ 1, /* purpose */ ""_ns));
+      *model, TextEmbeddingOptions(/* numThreads */ 1,
+                                   /* cpus */ nsTArray<uint32_t>(),
+                                   /* purpose */ ""_ns));
   ASSERT_TRUE(late.isErr())
   << "a closed model takes no more embedders";
   EXPECT_EQ(late.inspectErr().cause, Failure::Cause::ProcessGone);
@@ -187,7 +206,9 @@ TEST_F(TextEmbeddingTest, ModelThatDidNotLoadFailsTheCreation) {
   ASSERT_TRUE(model);
 
   auto created = TextEmbeddingParent::Create(
-      *model, TextEmbeddingOptions(/* numThreads */ 1, /* purpose */ ""_ns));
+      *model, TextEmbeddingOptions(/* numThreads */ 1,
+                                   /* cpus */ nsTArray<uint32_t>(),
+                                   /* purpose */ ""_ns));
   ASSERT_TRUE(created.isErr());
   EXPECT_EQ(created.inspectErr().cause, Failure::Cause::BadData);
   EXPECT_TRUE(model->CanSend());

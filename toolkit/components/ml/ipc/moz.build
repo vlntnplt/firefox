@@ -23,6 +23,7 @@ EXPORTS.mozilla.hwinference += [
     "HWInferenceResources.h",
     "HWInferenceTypes.h",
     "ModelFileUtils.h",
+    "ThreadPlacement.h",
 ]
 
 UNIFIED_SOURCES += [
@@ -35,6 +36,7 @@ UNIFIED_SOURCES += [
     "HWInferenceParent.cpp",
     "HWInferenceProcess.cpp",
     "ModelFileUtils.cpp",
+    "ThreadPlacement.cpp",
 ]
 
 IPDL_SOURCES = [

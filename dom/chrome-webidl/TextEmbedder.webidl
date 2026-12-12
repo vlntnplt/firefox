@@ -19,7 +19,8 @@ dictionary TextEmbeddingResult {
 
 /**
  * One context on a loaded model. Calls run in order. Rejections follow
- * HWInferenceModel.
+ * HWInferenceModel. The threads prefer the performance cores of a machine
+ * that has other cores too.
  */
 [ChromeOnly, Exposed=Window]
 interface TextEmbedder {

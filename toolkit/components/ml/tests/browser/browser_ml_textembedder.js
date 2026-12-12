@@ -185,4 +185,9 @@ add_task(async function test_an_embed_is_marked_in_a_profile() {
   Assert.equal(embed.texts, 2, "The texts");
   Assert.equal(embed.inputTokens, inputTokens, "Their tokens");
   Assert.equal(embed.threads, 2, "And the threads");
+  Assert.equal(
+    typeof embed.pinned,
+    "boolean",
+    "And whether they are kept on the performance cores"
+  );
 });

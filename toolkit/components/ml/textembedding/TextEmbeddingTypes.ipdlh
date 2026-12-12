@@ -8,6 +8,7 @@ namespace hwinference {
 
 struct TextEmbeddingOptions {
   uint32_t numThreads;
+  uint32_t[] cpus;
   nsCString purpose;
 };
 

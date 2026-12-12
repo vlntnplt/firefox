@@ -84,6 +84,12 @@ Result<UniquePtr<LlamaEmbedder>, Error> LlamaEmbedder::Create(
   lib->ggml_threadpool_params_init(&poolParams,
                                    static_cast<int32_t>(numThreads));
   poolParams.poll = 0;
+  for (uint32_t cpu : aOptions.mCpus) {
+    if (cpu >= GGML_MAX_N_THREADS) {
+      return Err(MakeError("bad CPU"));
+    }
+    poolParams.cpumask[cpu] = true;
+  }
   poolParams.thread_create_callback = []() {
     PROFILER_REGISTER_THREAD("llama.cpp");
   };

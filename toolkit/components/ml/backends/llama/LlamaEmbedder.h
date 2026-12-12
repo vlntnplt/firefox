@@ -15,6 +15,7 @@ namespace mozilla::llama {
 
 struct LlamaEmbedderOptions {
   uint32_t mNumThreads = 1;
+  nsTArray<uint32_t> mCpus;
 };
 
 class LlamaEmbedder final {
