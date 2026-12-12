@@ -2368,7 +2368,8 @@ class UtilitySandboxPolicy : public SandboxPolicyCommon {
         return Allow();
 
       // Required by libnuma for FFmpeg
-      case __NR_sched_getaffinity: {
+      case __NR_sched_getaffinity:
+      case __NR_sched_setaffinity: {
         Arg<pid_t> pid(0);
         return If(pid == 0, Allow()).Else(Trap(SchedTrap, nullptr));
       }
