@@ -11,6 +11,7 @@
 #include "mozilla/StaticPrefs_browser.h"
 #include "mozilla/StaticPtr.h"
 #include "mozilla/ipc/UtilityProcessManager.h"
+#include "mozilla/ml/MLProfilerMarkers.h"
 #include "nsThreadUtils.h"
 
 namespace mozilla::hwinference {
@@ -132,6 +133,79 @@ void HWInferenceProcess::RetireActor(HWInferenceParent* aActor) {
   if (mActor == aActor) {
     mActor = nullptr;
   }
+}
+
+/* static */
+already_AddRefed<ipc::UtilityProcessKeepAlive>
+HWInferenceProcess::AcquireBrowser(bool* aReused) {
+  AssertIsOnMainThread();
+  const bool reused = Browser().IsUp();
+  if (aReused) {
+    *aReused = reused;
+  }
+  const TimeStamp spawnStart = TimeStamp::Now();
+  RefPtr<ipc::UtilityProcessKeepAlive> keepAlive = Browser().Acquire();
+  if (!keepAlive) {
+    LOGD("{} - the browser HWInference process failed to launch", __func__);
+    PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
+                    MarkerTiming::IntervalUntilNowFrom(spawnStart),
+                    MLFailedMarker, "process spawn"_ns, "launch refused"_ns);
+    return nullptr;
+  }
+  if (!reused) {
+    Browser().Actor()->WhenReady()->Then(
+        GetMainThreadSerialEventTarget(), __func__,
+        [spawnStart]() {
+          PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
+                          MarkerTiming::IntervalUntilNowFrom(spawnStart),
+                          MLProcessSpawnMarker,
+                          (TimeStamp::Now() - spawnStart).ToMilliseconds());
+        },
+        [spawnStart]() {
+          PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
+                          MarkerTiming::IntervalUntilNowFrom(spawnStart),
+                          MLFailedMarker, "process spawn"_ns,
+                          "process never came up"_ns);
+        });
+  }
+  return keepAlive.forget();
+}
+
+static void DropKeepAlive(RefPtr<ipc::UtilityProcessKeepAlive>&& aKeepAlive,
+                          TimeStamp aReleased, uint32_t aGraceMs) {
+  WeakPtr<ipc::UtilityProcessKeepAlive> weak = aKeepAlive.get();
+  aKeepAlive = nullptr;
+  const bool retired = !weak.get();
+  LOGD("DropKeepAlive - keep-alive dropped, process {}",
+       retired ? "retired" : "still in use");
+  PROFILER_MARKER(ML_HWINFERENCE_PROCESS_TRACK, ML_SETUP,
+                  MarkerTiming::IntervalUntilNowFrom(aReleased),
+                  MLProcessReleaseMarker, aGraceMs, retired);
+}
+
+/* static */
+void HWInferenceProcess::ReleaseAfterIdleGrace(
+    RefPtr<ipc::UtilityProcessKeepAlive>&& aKeepAlive) {
+  AssertIsOnMainThread();
+
+  const TimeStamp released = TimeStamp::Now();
+  const uint32_t graceMs =
+      StaticPrefs::browser_ml_hwinference_browser_idle_shutdown_grace_ms();
+  if (!graceMs) {
+    DropKeepAlive(std::move(aKeepAlive), released, graceMs);
+    return;
+  }
+
+  LOGD("{} - dropping the keep-alive in {}ms", __func__, graceMs);
+  // The runnable owns the keep-alive until the grace expires or shutdown
+  // discards pending main-thread work.
+  NS_DelayedDispatchToCurrentThread(
+      NS_NewRunnableFunction(
+          "hwinference::HWInferenceProcess::ReleaseAfterIdleGrace",
+          [keepAlive = std::move(aKeepAlive), released, graceMs]() mutable {
+            DropKeepAlive(std::move(keepAlive), released, graceMs);
+          }),
+      graceMs);
 }
 
 #undef LOGD

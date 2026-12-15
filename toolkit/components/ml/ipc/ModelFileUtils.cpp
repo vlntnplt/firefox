@@ -8,6 +8,7 @@
 #include "mozilla/ErrorNames.h"
 #include "mozilla/ErrorResult.h"
 #include "mozilla/Logging.h"
+#include "mozilla/UniquePtrExtensions.h"
 #include "mozilla/dom/BindingUtils.h"
 #include "mozilla/dom/Blob.h"
 #include "mozilla/dom/BlobBinding.h"
@@ -16,6 +17,13 @@
 #include "nsIInputStream.h"
 #include "prio.h"
 #include "private/pprio.h"
+
+#ifdef XP_WIN
+#  include <fcntl.h>
+#  include <io.h>
+#else
+#  include <unistd.h>
+#endif
 
 namespace mozilla::hwinference {
 
@@ -71,6 +79,38 @@ nsresult BlobJSObjectToFileDescriptor(JSContext* aCx,
 
   *aDesc = std::move(fd);
   return NS_OK;
+}
+
+Result<FILE*, const char*> OpenModelFile(const ipc::FileDescriptor& aFile) {
+  if (!aFile.IsValid()) {
+    return Err("invalid model file descriptor");
+  }
+  // fdopen()/_open_osfhandle() take ownership of the handle: pass a duplicate.
+  UniqueFileHandle handle =
+      DuplicateFileHandle(aFile.ClonePlatformHandle().get());
+  if (!handle) {
+    return Err("DuplicateFileHandle failed");
+  }
+#ifdef XP_WIN
+  int fd = _open_osfhandle(handle.release(), _O_RDONLY);
+  if (fd == -1) {
+    return Err("_open_osfhandle failed");
+  }
+  FILE* fp = fdopen(fd, "rb");
+  if (!fp) {
+    _close(fd);
+  }
+#else
+  int fd = handle.release();
+  FILE* fp = fdopen(fd, "r");
+  if (!fp) {
+    close(fd);
+  }
+#endif
+  if (!fp) {
+    return Err("fdopen failed");
+  }
+  return fp;
 }
 
 #undef LOGE

@@ -13,6 +13,10 @@
 #include "mozilla/hwinference/PHWInferenceParent.h"
 #include "mozilla/ipc/UtilityMediaService.h"
 
+namespace mozilla::dom {
+struct HWInferencePlacement;
+}  // namespace mozilla::dom
+
 namespace mozilla::hwinference {
 
 class HWInferenceProcess;
@@ -80,6 +84,8 @@ class HWInferenceParent final : public PHWInferenceParent {
       new GenericNonExclusivePromise::Private(
           "HWInferenceParent::mReadyPromise");
 };
+
+DevicePlacement ToDevicePlacement(const dom::HWInferencePlacement& aPlacement);
 
 }  // namespace mozilla::hwinference
 

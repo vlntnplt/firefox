@@ -40,6 +40,12 @@ class HWInferenceProcess final {
 
   bool IsUp() const;
 
+  static already_AddRefed<ipc::UtilityProcessKeepAlive> AcquireBrowser(
+      bool* aReused = nullptr);
+
+  static void ReleaseAfterIdleGrace(
+      RefPtr<ipc::UtilityProcessKeepAlive>&& aKeepAlive);
+
  private:
   friend class HWInferenceParent;
 

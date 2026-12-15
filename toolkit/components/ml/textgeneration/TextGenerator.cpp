@@ -11,6 +11,7 @@
 
 #include "mozilla/dom/Blob.h"
 #include "mozilla/dom/Promise.h"
+#include "mozilla/hwinference/HWInferenceParent.h"
 #include "mozilla/hwinference/ModelFileUtils.h"
 #include "mozilla/hwinference/TextGenerationParent.h"
 #include "mozilla/ml/MLProfilerMarkers.h"
@@ -61,18 +62,6 @@ static void MarkFailed(TimeStamp aStart, const nsCString& aPhase,
   PROFILER_MARKER(ML_TEXT_GENERATION_TRACK, ML_SETUP,
                   MarkerTiming::IntervalUntilNowFrom(aStart), MLFailedMarker,
                   aPhase, aReason);
-}
-
-static DevicePlacement ToDevicePlacement(
-    const dom::HWInferencePlacement& aPlacement) {
-  DevicePlacement placement;
-  for (const nsCString& id : aPlacement.mDevices) {
-    placement.devices().AppendElement(id);
-  }
-  for (dom::HWInferenceDeviceKind kind : aPlacement.mKinds) {
-    placement.kinds().AppendElement(kind);
-  }
-  return placement;
 }
 
 static TextGenerationOptions ResolveTextGenerationOptions(

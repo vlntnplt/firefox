@@ -6,8 +6,11 @@
 #ifndef mozilla_hwinference_ModelFileUtils_h
 #define mozilla_hwinference_ModelFileUtils_h
 
+#include <cstdio>
+
 #include "js/RootingAPI.h"
 #include "js/TypeDecls.h"
+#include "mozilla/Result.h"
 #include "nsError.h"
 
 namespace mozilla::ipc {
@@ -20,6 +23,9 @@ namespace mozilla::hwinference {
 nsresult BlobJSObjectToFileDescriptor(JSContext* aCx,
                                       JS::Handle<JS::Value> aValue,
                                       ipc::FileDescriptor* aDesc);
+
+// The error names the step that failed.
+Result<FILE*, const char*> OpenModelFile(const ipc::FileDescriptor& aFile);
 
 }  // namespace mozilla::hwinference
 
