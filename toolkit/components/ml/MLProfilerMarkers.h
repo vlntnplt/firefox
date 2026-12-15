@@ -10,6 +10,7 @@
 #include "mozilla/ProfilerMarkers.h"
 
 #define ML_TEXT_GENERATION_TRACK "ML:TextGeneration"
+#define ML_MODEL_TRACK "ML:Model"
 #define ML_HWINFERENCE_PROCESS_TRACK "ML:HWInferenceProcess"
 
 namespace mozilla::ml {

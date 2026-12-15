@@ -6,6 +6,7 @@
 #define mozilla_llama_backend_h
 
 #include <functional>
+#include "LlamaModel.h"
 #include "LlamaRuntimeLinker.h"
 #include "ggml.h"
 #include "ggml-backend.h"
@@ -18,10 +19,6 @@
 #include "nsTArray.h"
 
 namespace mozilla::llama {
-
-struct Error {
-  nsCString mMessage;
-};
 
 using ChatMessageResult = mozilla::Result<nsCString, Error>;
 using ResultStatus = mozilla::Result<mozilla::Ok, Error>;
@@ -70,11 +67,7 @@ struct LlamaContextOptions {
   bool mSwaFull = true;
 };
 
-struct LlamaModelOptions {
-  bool mUseMmap = true;
-  bool mUseMlock = false;
-  bool mCheckTensors = false;
-  dom::HWInferencePlacement mPlacement;
+struct LlamaModelOptions : LlamaLoadOptions {
   LlamaContextOptions mContext;
 };
 
@@ -112,19 +105,6 @@ struct LlamaChatOptions {
 };
 
 ggml_type GgmlTypeFromKVCacheDtype(LlamaKVCacheDtype aDtype);
-
-// A ggml device that initialised for real. Its strings belong to llama.cpp,
-// which stays loaded until the process exits.
-struct Device {
-  ggml_backend_dev_t mHandle;
-  // Physical id where the backend reports one, else its name.
-  const char* mId;
-  const char* mDescription;
-  dom::HWInferenceDeviceKind mKind;
-};
-
-// The devices of this process, enumerated and probed once.
-const nsTArray<Device>& Devices(const LlamaLibWrapper* aLib);
 
 // LlamaBackend is a low-level, internal interface to the llama.cpp engine.
 // It encapsulates model loading, prompt formatting, context setup, and
@@ -178,29 +158,13 @@ class LlamaBackend {
   // Cap on a generation's budget: the context the model was trained on.
   int32_t MaxGeneratedTokens() const;
 
-  // Custom deleters for managing llama.cpp and ggml resources
-  struct GgmlThreadpoolDeleter {
-    void operator()(struct ggml_threadpool* aTp) const;
-  };
-
-  struct LlamaModelDeleter {
-    void operator()(llama_model* aModel) const;
-  };
-
-  struct LlamaContextDeleter {
-    void operator()(llama_context* aCtx) const;
-  };
-
   struct LlamaSamplerDeleter {
     void operator()(llama_sampler* aSmpl) const;
   };
 
-  // Smart pointer types for safe resource cleanup
-  using GgmlThreadpoolUPtr =
-      mozilla::UniquePtr<struct ggml_threadpool, GgmlThreadpoolDeleter>;
-  using LlamaModelUPtr = mozilla::UniquePtr<llama_model, LlamaModelDeleter>;
-  using LlamaContextUPtr =
-      mozilla::UniquePtr<llama_context, LlamaContextDeleter>;
+  using GgmlThreadpoolUPtr = llama::GgmlThreadpoolUPtr;
+  using LlamaModelUPtr = llama::LlamaModelUPtr;
+  using LlamaContextUPtr = llama::LlamaContextUPtr;
   using LlamaSamplerUPtr =
       mozilla::UniquePtr<llama_sampler, LlamaSamplerDeleter>;
 
@@ -215,11 +179,6 @@ class LlamaBackend {
  private:
   SamplerResult InitializeSampler(const nsTArray<LlamaSamplerConfig>& aSamplers,
                                   const llama_vocab* vocab);
-
-  // Loads on the first device matching aOptions.mPlacement that takes the
-  // model.
-  ResultStatus LoadOnFirstDevice(const LlamaModelOptions& aOptions, FILE* aFp,
-                                 llama_model_params aParams);
 
   ResultStatus CreateThreadpools();
   ContextResult CreateContext(int aNumContext);

@@ -25,31 +25,6 @@ mozilla::LazyLogModule gLlamaBackendLog("GeckoMLLlamaBackendNative");
 
 namespace mozilla::llama {
 
-void LlamaBackend::GgmlThreadpoolDeleter::operator()(
-    struct ggml_threadpool* aTp) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
-    if (lib->ggml_threadpool_free) {
-      lib->ggml_threadpool_free(aTp);
-    }
-  }
-}
-
-void LlamaBackend::LlamaModelDeleter::operator()(llama_model* aModel) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
-    if (lib->llama_model_free) {
-      lib->llama_model_free(aModel);
-    }
-  }
-}
-
-void LlamaBackend::LlamaContextDeleter::operator()(llama_context* aCtx) const {
-  if (auto* lib = LlamaRuntimeLinker::Get()) {
-    if (lib->llama_free) {
-      lib->llama_free(aCtx);
-    }
-  }
-}
-
 void LlamaBackend::LlamaSamplerDeleter::operator()(llama_sampler* aSmpl) const {
   if (auto* lib = LlamaRuntimeLinker::Get()) {
     if (lib->llama_sampler_free) {
@@ -93,167 +68,6 @@ ggml_type GgmlTypeFromKVCacheDtype(LlamaKVCacheDtype aDtype) {
   return GGML_TYPE_F16;
 }
 
-static const char* NonNull(const char* aStr) { return aStr ? aStr : ""; }
-
-static const char* DeviceId(const ggml_backend_dev_props& aProps) {
-  return NonNull(aProps.device_id ? aProps.device_id : aProps.name);
-}
-
-static dom::HWInferenceDeviceKind DeviceKind(enum ggml_backend_dev_type aType) {
-  switch (aType) {
-    case GGML_BACKEND_DEVICE_TYPE_CPU:
-      return dom::HWInferenceDeviceKind::Cpu;
-    case GGML_BACKEND_DEVICE_TYPE_GPU:
-    case GGML_BACKEND_DEVICE_TYPE_IGPU:
-      return dom::HWInferenceDeviceKind::Gpu;
-    case GGML_BACKEND_DEVICE_TYPE_ACCEL:
-      return dom::HWInferenceDeviceKind::Npu;
-    case GGML_BACKEND_DEVICE_TYPE_META:
-      break;
-  }
-  MOZ_CRASH("not a device");
-}
-
-// Initialises an accelerator for real and frees it; the CPU always passes.
-static bool ProbeDevice(const LlamaLibWrapper* aLib,
-                        ggml_backend_dev_t aDevice) {
-  if (aLib->ggml_backend_dev_type(aDevice) == GGML_BACKEND_DEVICE_TYPE_CPU) {
-    return true;
-  }
-  ggml_backend_t backend = aLib->ggml_backend_dev_init(aDevice, nullptr);
-  if (!backend) {
-    return false;
-  }
-  aLib->ggml_backend_free(backend);
-  return true;
-}
-
-const nsTArray<Device>& Devices(const LlamaLibWrapper* aLib) {
-  static const nsTArray<Device> sDevices = [aLib]() {
-    nsTArray<Device> devices;
-    for (size_t i = 0; i < aLib->ggml_backend_dev_count(); ++i) {
-      ggml_backend_dev_t dev = aLib->ggml_backend_dev_get(i);
-      ggml_backend_dev_props props;
-      aLib->ggml_backend_dev_get_props(dev, &props);
-      if (props.type == GGML_BACKEND_DEVICE_TYPE_META) {
-        continue;
-      }
-      const TimeStamp probeStart = TimeStamp::Now();
-      const bool usable = ProbeDevice(aLib, dev);
-      PROFILER_MARKER(
-          ML_TEXT_GENERATION_TRACK, ML_SETUP,
-          MarkerTiming::IntervalUntilNowFrom(probeStart), MLDeviceProbeMarker,
-          ProfilerString8View::WrapNullTerminatedString(props.name), usable);
-      if (!usable) {
-        LOGW("{}: {} failed to initialise, skipped", __PRETTY_FUNCTION__,
-             props.name);
-        continue;
-      }
-      Device* device = devices.AppendElement(Device{dev, DeviceId(props),
-                                                    NonNull(props.description),
-                                                    DeviceKind(props.type)});
-      LOGD("{}: {}: {} ({})", __PRETTY_FUNCTION__, device->mId,
-           device->mDescription, dom::GetEnumString(device->mKind));
-    }
-    return devices;
-  }();
-  return sDevices;
-}
-
-// The CPU device, found without probing the accelerators.
-static const Device* CpuDevice(const LlamaLibWrapper* aLib) {
-  static const Maybe<Device> sCpu = [aLib]() -> Maybe<Device> {
-    for (size_t i = 0; i < aLib->ggml_backend_dev_count(); ++i) {
-      ggml_backend_dev_t dev = aLib->ggml_backend_dev_get(i);
-      ggml_backend_dev_props props;
-      aLib->ggml_backend_dev_get_props(dev, &props);
-      if (props.type == GGML_BACKEND_DEVICE_TYPE_CPU) {
-        return Some(Device{dev, DeviceId(props), NonNull(props.description),
-                           dom::HWInferenceDeviceKind::Cpu});
-      }
-    }
-    return Nothing();
-  }();
-  return sCpu.ptrOr(nullptr);
-}
-
-// Devices in placement order: by id, or every device of each kind. An empty
-// placement resolves to the CPU alone.
-static nsTArray<const Device*> ResolvePlacement(
-    const LlamaLibWrapper* aLib, const dom::HWInferencePlacement& aPlacement) {
-  nsTArray<const Device*> candidates;
-  if (aPlacement.mDevices.IsEmpty() && aPlacement.mKinds.IsEmpty()) {
-    if (const Device* cpu = CpuDevice(aLib)) {
-      candidates.AppendElement(cpu);
-    }
-    return candidates;
-  }
-  auto appendIf = [&](auto&& aMatches) {
-    for (const Device& device : Devices(aLib)) {
-      if (aMatches(device)) {
-        candidates.AppendElement(&device);
-      }
-    }
-  };
-  if (!aPlacement.mDevices.IsEmpty()) {
-    for (const nsCString& id : aPlacement.mDevices) {
-      appendIf([&](const Device& aDevice) { return id.Equals(aDevice.mId); });
-    }
-  } else {
-    for (dom::HWInferenceDeviceKind kind : aPlacement.mKinds) {
-      appendIf([&](const Device& aDevice) { return aDevice.mKind == kind; });
-    }
-  }
-  return candidates;
-}
-
-ResultStatus LlamaBackend::LoadOnFirstDevice(const LlamaModelOptions& aOptions,
-                                             FILE* aFp,
-                                             llama_model_params aParams) {
-  constexpr int32_t kNoGpuLayers = 0;
-  constexpr int32_t kAllGpuLayers = -1;
-  if (!aOptions.mPlacement.mDevices.IsEmpty() &&
-      !aOptions.mPlacement.mKinds.IsEmpty()) {
-    auto msg = nsFmtCString("{}: a placement takes devices or kinds, not both",
-                            __PRETTY_FUNCTION__);
-    LOGE("{}", msg);
-    return mozilla::Err(Error{std::move(msg)});
-  }
-  nsTArray<const Device*> candidates =
-      ResolvePlacement(mLib, aOptions.mPlacement);
-  if (candidates.IsEmpty()) {
-    auto msg = nsFmtCString("{}: no device matches the requested placement",
-                            __PRETTY_FUNCTION__);
-    LOGE("{}", msg);
-    return mozilla::Err(Error{std::move(msg)});
-  }
-  for (const Device* device : candidates) {
-    const bool cpu = device->mKind == dom::HWInferenceDeviceKind::Cpu;
-    // An empty list keeps llama.cpp off every accelerator.
-    ggml_backend_dev_t devices[2] = {cpu ? nullptr : device->mHandle, nullptr};
-    aParams.devices = devices;
-    aParams.n_gpu_layers = cpu ? kNoGpuLayers : kAllGpuLayers;
-    rewind(aFp);
-    const TimeStamp loadStart = TimeStamp::Now();
-    mModel.reset(mLib->llama_model_load_from_file_handle(aFp, aParams));
-    PROFILER_MARKER(
-        ML_TEXT_GENERATION_TRACK, ML_SETUP,
-        MarkerTiming::IntervalUntilNowFrom(loadStart), MLDeviceLoadMarker,
-        ProfilerString8View::WrapNullTerminatedString(device->mId), !!mModel);
-    if (mModel) {
-      mDevice = device->mId;
-      mDeviceKind = device->mKind;
-      return Ok();
-    }
-    LOGW("{}: {} could not load the model", __PRETTY_FUNCTION__,
-         device->mDescription);
-  }
-  auto msg = nsFmtCString("{}: no device of the placement could load the model",
-                          __PRETTY_FUNCTION__);
-  LOGE("{}", msg);
-  return mozilla::Err(Error{std::move(msg)});
-}
-
 LlamaBackend::~LlamaBackend() {
   LOGD("Entered {}", __PRETTY_FUNCTION__);
   // Note: mLib is not freed here because LlamaRuntimeLinker manages
@@ -279,18 +93,18 @@ ResultStatus LlamaBackend::Reinitialize(const LlamaModelOptions& aOptions,
 
   LOGV("{}: Initializing the model", __PRETTY_FUNCTION__);
 
-  // initialize the model
-  llama_model_params modelParams = mLib->llama_model_default_params();
-  modelParams.use_mmap = aOptions.mUseMmap;
-  modelParams.use_mlock = aOptions.mUseMlock;
-  modelParams.check_tensors = aOptions.mCheckTensors;
+  mModel = nullptr;
   mDevice.Truncate();
   mDeviceKind = dom::HWInferenceDeviceKind::Cpu;
 
-  auto loaded = LoadOnFirstDevice(aOptions, aFp, modelParams);
+  const Device* device = nullptr;
+  auto loaded = LoadOnFirstDevice(mLib, aOptions, aFp, &device);
   if (loaded.isErr()) {
-    return loaded;
+    return loaded.propagateErr();
   }
+  mModel = loaded.unwrap();
+  mDevice = device->mId;
+  mDeviceKind = device->mKind;
 
   // Preallocate buffer based on rough estimate of the size of the name
   mModelGeneralName.SetLength(256);
