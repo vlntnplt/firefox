@@ -99,25 +99,11 @@ dictionary TextGenerationUsage {
 };
 
 [GenerateConversionToJS]
-dictionary TextGenerationResourceSnapshot {
-  /** Cumulative CPU time of the generator process since it started. */
-  required unsigned long long cpuTimeMs;
-  /** Private physical bytes of the generator process. */
-  required unsigned long long memoryBytes;
-};
-
-[GenerateConversionToJS]
-dictionary TextGenerationResources {
-  required TextGenerationResourceSnapshot before;
-  required TextGenerationResourceSnapshot after;
-};
-
-[GenerateConversionToJS]
 dictionary TextGenerationResult {
   required UTF8String content;
   required TextGenerationFinishReason reason;
   required TextGenerationUsage usage;
-  required TextGenerationResources resources;
+  required HWInferenceResources resources;
 };
 
 callback TextGenerationDeltaCallback = undefined (UTF8String text);

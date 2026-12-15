@@ -36,6 +36,20 @@ dictionary HWInferencePlacement {
   sequence<HWInferenceDeviceKind> kinds = [];
 };
 
+[GenerateConversionToJS]
+dictionary HWInferenceResourceSnapshot {
+  /** Cumulative CPU time of the generator process since it started. */
+  required unsigned long long cpuTimeMs;
+  /** Private physical bytes of the generator process. */
+  required unsigned long long memoryBytes;
+};
+
+[GenerateConversionToJS]
+dictionary HWInferenceResources {
+  required HWInferenceResourceSnapshot before;
+  required HWInferenceResourceSnapshot after;
+};
+
 [ChromeOnly, Exposed=Window]
 namespace HWInference {
   /** Starts the browser inference process if needed. */
