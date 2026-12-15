@@ -20,6 +20,7 @@ EXPORTS.mozilla.hwinference += [
     "HWInferenceModelParent.h",
     "HWInferenceParent.h",
     "HWInferenceProcess.h",
+    "HWInferenceResources.h",
     "HWInferenceTypes.h",
     "ModelFileUtils.h",
 ]
@@ -39,6 +40,7 @@ UNIFIED_SOURCES += [
 IPDL_SOURCES = [
     "HWInferenceDeviceTypes.ipdlh",
     "HWInferenceErrorTypes.ipdlh",
+    "HWInferenceResourceTypes.ipdlh",
     "PHWInferenceModel.ipdl",
 ]
 

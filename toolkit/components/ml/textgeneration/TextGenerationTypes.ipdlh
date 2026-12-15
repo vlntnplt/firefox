@@ -9,6 +9,7 @@ using mozilla::dom::TextGenerationSamplerType from "mozilla/hwinference/TextGene
 using mozilla::dom::TextGenerationKVCacheDtype from "mozilla/hwinference/TextGenerationEnums.h";
 
 include HWInferenceDeviceTypes;
+include HWInferenceResourceTypes;
 
 namespace mozilla {
 namespace hwinference {
@@ -71,18 +72,6 @@ struct Usage {
   uint32_t promptCharacters;
   uint32_t generatedTokens;
   Timings timings;
-};
-
-struct ResourceSnapshot {
-  // Cumulative generator-process CPU since it started.
-  uint64_t cpuTimeMs;
-  // Private physical bytes.
-  uint64_t memoryBytes;
-};
-
-struct ResourceUsage {
-  ResourceSnapshot before;
-  ResourceSnapshot after;
 };
 
 // content holds the complete generated text, including every Delta sent.
