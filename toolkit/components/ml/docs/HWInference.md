@@ -18,7 +18,9 @@ The plumbing lives in {searchfox}`toolkit/components/ml/ipc`, and the process
 itself is managed by {searchfox}`UtilityProcessManager
 <ipc/glue/UtilityProcessManager.cpp>`.
 [`SpeechRecognition`](/media/SpeechRecognition), which implements the
-on-device recognition side of the Web Speech API, and browser text generation are its current consumers. Speech recognition
+on-device recognition side of the Web Speech API, browser text generation, and
+{doc}`GeckoAIService <gecko-ai-service>`, which loads models and runs text embedding,
+are its current consumers. Speech recognition
 is used as the worked example for content-process connections.
 
 ## The `HWInference` process
@@ -51,7 +53,7 @@ Since it doesn't run JavaScript, it will eventually be possible to tighten the
 sandbox further on macOS by making it a different executable, relinquishing
 the capability to mark pages as executable for JITing code.
 
-`llama.cpp` runs text generation here. `ONNX Runtime` (for non-LLM inference)
+`llama.cpp` runs text generation and text embedding here. `ONNX Runtime` (for non-LLM inference)
 is expected to follow.
 
 ## Two processes, two kinds of users
@@ -81,12 +83,14 @@ relaunching after `browser.ml.hwinference.max_restarts` unexpected deaths in a
 row. Their counters are independent; a clean shutdown resets the counter.
 
 Content-driven inference reaches its process through `PContent`, see below. A
-browser consumer calls `HWInferenceProcess::Browser().Acquire()`, sends on
+browser consumer calls `HWInferenceProcess::AcquireBrowser()`, sends on
 `Actor()` once its `WhenReady` resolves, and drops its keep-alive when done.
-`TextGenerationParent::ActorDestroy` delays its release by
+Each browser consumer actor (`TextGenerationParent`, `HWInferenceModelParent`
+and `TextEmbeddingParent`) holds a keep-alive and gives it back through
+`HWInferenceProcess::ReleaseAfterIdleGrace`, which delays the release by
 `browser.ml.hwinference.browser_idle_shutdown_grace_ms`, allowing a subsequent
-generator to reuse the process. This grace belongs to text generation, not to
-all users of the process. A dead process's keep-alive is harmless to drop; the
+consumer to reuse the process. This grace belongs to browser consumers, not to
+content ones. A dead process's keep-alive is harmless to drop; the
 next acquire launches a fresh process if its restart budget permits.
 
 Either way, task endpoints reach the process through a `Start*` member of that
@@ -108,16 +112,31 @@ flowchart LR
   end
   subgraph Main[Main process]
     API[TextGenerator] --> TP[TextGenerationParent]
+    HM[HWInferenceModel] --> MP[HWInferenceModelParent]
+    TE[TextEmbedder] --> EP[TextEmbeddingParent]
     CHP[Content HWInferenceParent]
     BHP[Browser HWInferenceParent]
   end
   subgraph BrowserHW[Browser HWInference]
     TC[TextGenerationChild] --> LB[LlamaBackend]
+    MC[HWInferenceModelChild] --> LM[LlamaModel]
+    EC[TextEmbeddingChild] --> LE[LlamaEmbedder] --> LM
   end
   TP --> TC
+  MP --> MC
+  EP --> EC
   SR -. Model requests .-> CHP
   BHP -. Creates generator .-> TC
 ```
+
+### Models and contexts
+
+`HWInferenceModel` loads a model file over `PHWInferenceModel`, and
+`TextEmbedder` opens a context on a loaded model over `PTextEmbedding`. Several
+contexts share one `LlamaModel`, each on a thread of its own, and the weights
+stay loaded until the model handle is terminated and the last context on them
+is gone. `GeckoAIService` decides
+when each is created and closed; see {doc}`gecko-ai-service-internals`.
 
 ### Text generation threads
 

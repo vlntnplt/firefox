@@ -29,7 +29,9 @@ The runtime lives in its own Inference process. This process contains a SpiderMo
 JavaScript engine so that JavaScript-compatible builds of inference libraries can be run.
 The inference engines backends are are all isolated in this separate process as they can
 be quite performance and memory hungry. The llama.cpp backend is the exception: it runs
-in the {ref}`HWInference utility process <hwinference-architecture>`.
+in the {ref}`HWInference utility process <hwinference-architecture>`. So do the
+models of {doc}`GeckoAIService <gecko-ai-service>`, which runs tasks such as text
+embedding on llama.cpp without an engine.
 
 On Android the OS may choose to kill a process that is consuming too many resources.
 In this case, it's better to kill the inference tasks rather than the whole browser.
