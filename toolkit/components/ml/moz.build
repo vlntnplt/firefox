@@ -48,6 +48,7 @@ XPIDL_SOURCES += [
 
 MOZ_SRC_FILES += [
     "MLModelHubService.sys.mjs",
+    "ModelFetch.sys.mjs",
     "textgeneration/TextGenerationEngine.sys.mjs",
 ]
 

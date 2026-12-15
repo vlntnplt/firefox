@@ -72,10 +72,8 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 const lazy = XPCOMUtils.declareLazy({
   InferenceProcessCrash:
     "moz-src:///toolkit/components/ml/actors/MLEngineParent.sys.mjs",
-  MLEngineParent:
-    "moz-src:///toolkit/components/ml/actors/MLEngineParent.sys.mjs",
   MLTelemetry: "chrome://global/content/ml/MLTelemetry.sys.mjs",
-  generateUUID: "chrome://global/content/ml/Utils.sys.mjs",
+  fetchModelFile: "moz-src:///toolkit/components/ml/ModelFetch.sys.mjs",
 });
 
 /** @param {HWInferenceResourceSnapshot} snapshot */
@@ -432,38 +430,15 @@ export class TextGenerationEngine {
       { name: "initializationStart", when: ChromeUtils.now() },
     ];
 
-    const hub = await lazy.MLEngineParent.createModelHub({
-      rootUrl: options.modelHubRootUrl,
-      urlTemplate: options.modelHubUrlTemplate,
-    });
-    const sessionId = lazy.generateUUID();
     let modelBlob;
     try {
-      [modelBlob] = await hub.getModelFileAsBlob({
-        engineId: options.engineId,
-        taskName: options.taskName,
-        model: options.modelId,
-        revision: options.modelRevision,
-        file: options.modelFile,
-        modelHubRootUrl: options.modelHubRootUrl,
-        modelHubUrlTemplate: options.modelHubUrlTemplate,
+      modelBlob = await lazy.fetchModelFile(options, {
         progressCallback: this.notificationsCallback,
         abortSignal,
-        featureId: options.featureId ?? options.engineId,
-        sessionId,
       });
     } catch (error) {
       this.#failedStep = lazy.MLTelemetry.failedStep(error);
       throw error;
-    } finally {
-      await hub.endDownloadSession({
-        engineId: options.engineId,
-        model: options.modelId,
-        revision: options.modelRevision,
-        featureId: options.featureId ?? options.engineId,
-        purpose: options.purpose,
-        sessionId,
-      });
     }
 
     const createOptions = toCreateOptions(options);
