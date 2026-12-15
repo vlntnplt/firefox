@@ -17,7 +17,7 @@ ChromeUtils.defineLazyGetter(lazy, "console", () => {
  * The step of an engine creation an attempt failed at; see failed_step in
  * metrics.yaml.
  *
- * @typedef {"model-download" | "model-cache" | "runtime-load" | "model-load"} FailedStep
+ * @typedef {"model-download" | "model-cache" | "runtime-load" | "model-load" | "context-create"} FailedStep
  */
 
 /**
@@ -170,7 +170,8 @@ export class MLTelemetry {
    * Records the engine_creation event of an attempt to create an engine.
    *
    * @param {object} options
-   * @param {string} [options.flowId] - The flow ID. Uses instance flowId if not provided.
+   * @param {string | symbol} [options.flowId] - The flow ID. Uses instance flowId if not provided.
+   *   NO_FLOW records none.
    * @param {string | null} options.engineId
    * @param {string | null} [options.modelId]
    * @param {string | null} [options.backend]
@@ -200,7 +201,7 @@ export class MLTelemetry {
       outcome = "error";
     }
     const extra = {
-      flow_id: flowId,
+      flow_id: flowId === MLTelemetry.NO_FLOW ? null : flowId,
       host_process: this.#hostProcess,
       engine_id: engineId,
       model_id: modelId,
@@ -242,6 +243,7 @@ export class MLTelemetry {
    * @param {string | null} [options.purpose] - The purpose of the run.
    * @param {unknown} [options.error] - The error the run threw.
    * @param {boolean} [options.aborted] - Whether the caller aborted the run.
+   * @param {number} [options.processLosses]
    */
   recordEngineRun({
     engineId,
@@ -261,6 +263,7 @@ export class MLTelemetry {
     purpose = null,
     error = null,
     aborted = false,
+    processLosses = 0,
   }) {
     let outcome = "success";
     let errorName = null;
@@ -305,6 +308,7 @@ export class MLTelemetry {
       purpose,
       outcome,
       error: errorName,
+      process_losses: processLosses || null,
       http_status: httpStatus,
       engine_id: engineId,
       model_id: modelId,

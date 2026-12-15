@@ -47,8 +47,10 @@ XPIDL_SOURCES += [
 ]
 
 MOZ_SRC_FILES += [
+    "GeckoAIService.sys.mjs",
     "MLModelHubService.sys.mjs",
     "ModelFetch.sys.mjs",
+    "ModelStore.sys.mjs",
     "textgeneration/TextGenerationEngine.sys.mjs",
 ]
 

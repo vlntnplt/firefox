@@ -62,6 +62,8 @@ skip-if = [
   "verify",
 ]
 
+["browser_ml_gecko_ai_embed.js"]
+
 ["browser_ml_hwinference_device_discovery.js"]
 skip-if = [
   "macos_vm", # Bug 2088997 - fails only on the macOS tart VMs
@@ -116,6 +118,8 @@ support-files = ["ml_model_hub_echo_stub.worker.mjs"]
 ["browser_ml_model_hub_owner_icon.js"]
 
 ["browser_ml_model_hub_url_parsing.js"]
+
+["browser_ml_model_store.js"]
 
 ["browser_ml_native.js"]
 skip-if = [

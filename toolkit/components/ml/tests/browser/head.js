@@ -1713,6 +1713,54 @@ async function hwInferencePid() {
 }
 
 /**
+ * Makes GeckoAIService measure lifetimes with a clock the test moves forward
+ * with tick(ms), until restore().
+ */
+function useFakeClock() {
+  const { GeckoAIService } = ChromeUtils.importESModule(
+    "moz-src:///toolkit/components/ml/GeckoAIService.sys.mjs"
+  );
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const clock = {
+    now: () => now,
+    setTimeout(callback, ms) {
+      timers.set(nextId, { at: now + Math.max(0, ms), callback });
+      return nextId++;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    /** Fires the timers due within ms, in order. */
+    tick(ms) {
+      const until = now + ms;
+      for (;;) {
+        let due = null;
+        for (const [id, timer] of timers) {
+          if (timer.at <= until && (!due || timer.at < due.timer.at)) {
+            due = { id, timer };
+          }
+        }
+        if (!due) {
+          break;
+        }
+        timers.delete(due.id);
+        now = due.timer.at;
+        due.timer.callback();
+      }
+      now = until;
+    },
+    restore() {
+      GeckoAIService.setClockForTesting(null);
+    },
+  };
+  GeckoAIService.setClockForTesting(clock);
+  registerCleanupFunction(() => GeckoAIService.setClockForTesting(null));
+  return clock;
+}
+
+/**
  * @param {number} pid
  * @returns {Promise<void>}
  */
