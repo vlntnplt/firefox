@@ -505,7 +505,7 @@ Performance tests for urlbar features on Firefox Desktop
 ::
 
  --perfherder
- --perfherder-metrics name:SEMANTICHISTORY-indexing-engine-run-time,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-indexing-memory-after-run,unit:MiB,shouldAlert:True, name:SEMANTICHISTORY-semantic-result-latency,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-peak-memory,unit:MiB,shouldAlert:True, name:SEMANTICHISTORY-engine-creation-time,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-engine-run-time,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-memory-after-run,unit:MiB,shouldAlert:True
+ --perfherder-metrics name:SEMANTICHISTORY-indexing-engine-run-time,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-indexing-memory-after-run,unit:MiB,shouldAlert:True, name:SEMANTICHISTORY-semantic-result-latency,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-peak-memory,unit:MiB,shouldAlert:True, name:SEMANTICHISTORY-idle-memory,unit:MiB,shouldAlert:False, name:SEMANTICHISTORY-engine-creation-time,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-engine-run-time,unit:ms,shouldAlert:True, name:SEMANTICHISTORY-memory-after-run,unit:MiB,shouldAlert:True
  --verbose
  --ml-services
  --manifest perftest.toml
@@ -1081,14 +1081,14 @@ Performance tests running through Mochitest for ML Models
 ::
 
  --perfherder
- --perfherder-metrics name:engine-creation-time,unit:ms,shouldAlert:False, name:engine-run-time,unit:ms,shouldAlert:False, name:memory-before-run,unit:MiB,shouldAlert:False, name:memory-after-run,unit:MiB,shouldAlert:False, name:peak-memory,unit:MiB,shouldAlert:False
+ --perfherder-metrics name:engine-creation-time,unit:ms,shouldAlert:False, name:engine-run-time,unit:ms,shouldAlert:False, name:memory-before-run,unit:MiB,shouldAlert:False, name:memory-after-run,unit:MiB,shouldAlert:False, name:peak-memory,unit:MiB,shouldAlert:False, name:idle-memory,unit:MiB,shouldAlert:False, name:latency,unit:ms,shouldAlert:False, name:cpu-time,unit:ms,shouldAlert:False
  --verbose
  --ml-services
  --manifest perftest.toml
  --manifest-flavor browser-chrome
- --try-platform linux
+ --try-platform linux, mac, win
 
-**Latency and memory of contextual embeddings over even and uneven batches**
+**Latency and memory of contextual embeddings over single texts, even batches, history chunks of real titles and descriptions, and a query alone and while a history chunk is indexed**
 ::::
 
 ::::{dropdown} browser_ml_engine_multi_perf.js

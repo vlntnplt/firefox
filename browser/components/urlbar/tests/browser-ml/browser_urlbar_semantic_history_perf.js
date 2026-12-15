@@ -105,6 +105,11 @@ const perfMetadata = {
           shouldAlert: true,
         },
         {
+          name: "SEMANTICHISTORY-idle-memory",
+          unit: "MiB",
+          shouldAlert: false,
+        },
+        {
           name: "SEMANTICHISTORY-engine-creation-time",
           unit: "ms",
           shouldAlert: true,
@@ -307,5 +312,6 @@ add_task(async function test_semantic_history_perf() {
     coldIterations: 5,
     warmIterations: 5,
     memoryIterations: 3,
+    idleMemoryIterations: 3,
   });
 });

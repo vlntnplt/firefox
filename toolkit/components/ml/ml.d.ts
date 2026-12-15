@@ -179,7 +179,7 @@ export interface EngineCreationInterceptionOptions {
 export type MLPerfLifecycle = "first-use" | "cold" | "warm";
 
 /** The purpose of one invocation of an ML performance scenario. */
-export type MLPerfSampleKind = "latency" | "memory" | "warmup";
+export type MLPerfSampleKind = "latency" | "memory" | "idle" | "warmup";
 
 /** Feature-owned measurements returned by one scenario invocation. */
 export type MLPerfMeasurements = Record<string, number>;
@@ -427,6 +427,8 @@ export interface RunPerfScenarioConfig {
   /** Engines whose production activity should be observed. */
   engines?: MLPerfEngineConfig[];
 
+  reportEngineRuns?: boolean;
+
   /** Whether to report the first-use sample, which always runs once. */
   measureFirstUse?: boolean;
 
@@ -441,6 +443,10 @@ export interface RunPerfScenarioConfig {
 
   /** Delay between inference-process memory samples in milliseconds. */
   peakMemorySampleIntervalMs?: number;
+
+  idleMemoryIterations?: number;
+
+  idleMemorySettleMs?: number;
 }
 
 /**

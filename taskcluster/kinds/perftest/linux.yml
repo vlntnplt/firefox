@@ -450,7 +450,7 @@ ml-perf-native:
         env:
             MOZ_ML_BACKENDS: onnx-native
 
-ml-perf-embeddings-batch-native:
+ml-perf-embeddings-batch-native: &ml-perf-embeddings-batch
     description: Run contextual embeddings batch perf tests (native onnxruntime backend)
     treeherder:
         symbol: perftest(ml-perf-emb-batch-n)
@@ -471,6 +471,16 @@ ml-perf-embeddings-batch-native:
             --flavor mochitest
             --output $MOZ_FETCHES_DIR/../artifacts
             toolkit/components/ml/tests/browser/browser_ml_embeddings_batch_perf.js
+
+ml-perf-embeddings-batch-wasm:
+    <<: *ml-perf-embeddings-batch
+    description: Run contextual embeddings batch perf tests (wasm onnx backend)
+    treeherder:
+        symbol: perftest(ml-perf-emb-batch-w)
+        tier: 2
+    worker:
+        env:
+            MOZ_ML_BACKENDS: onnx
 
 speech-recognition-perf:
     fetches:

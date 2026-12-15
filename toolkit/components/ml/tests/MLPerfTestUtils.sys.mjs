@@ -35,6 +35,7 @@ import { MLTestUtils } from "resource://testing-common/MLTestUtils.sys.mjs";
 import {
   clearInterval,
   setInterval,
+  setTimeout,
 } from "resource://gre/modules/Timer.sys.mjs";
 import { TestUtils } from "resource://testing-common/TestUtils.sys.mjs";
 
@@ -177,6 +178,18 @@ function startPeakInferenceMemorySampler(
       return Math.round(peakMemory / ONE_MIB);
     },
   };
+}
+
+/**
+ * @param {string} process
+ * @param {number} settleMs
+ * @returns {Promise<number | undefined>}
+ */
+async function measureIdleMemory(process, settleMs) {
+  Services.obs.notifyObservers(null, "child-mmu-request");
+  await new Promise(resolve => setTimeout(resolve, settleMs));
+  const { memory } = await getInferenceProcessInfo(process);
+  return Number.isFinite(memory) ? Math.round(memory / ONE_MIB) : undefined;
 }
 
 /**
@@ -650,6 +663,7 @@ function engineMetricPrefix(metricPrefix, engine) {
  * @param {MLPerfLifecycle} lifecycle - The measured engine lifecycle.
  * @param {MLPerfScenarioObservation} observation - The measured scenario.
  * @param {Map<string, MLPerfEngineConfig>} enginesByFeatureId - Engines keyed by feature ID.
+ * @param {boolean} reportEngineRuns
  * @returns {void}
  */
 function addObservationMeasurements(
@@ -657,7 +671,8 @@ function addObservationMeasurements(
   metricPrefix,
   lifecycle,
   observation,
-  enginesByFeatureId
+  enginesByFeatureId,
+  reportEngineRuns
 ) {
   addMeasurements(journal, metricPrefix, lifecycle, observation.measurements);
 
@@ -673,7 +688,7 @@ function addObservationMeasurements(
     );
   }
 
-  for (const run of observation.engineRuns) {
+  for (const run of reportEngineRuns ? observation.engineRuns : []) {
     const prefix = engineMetricPrefix(
       metricPrefix,
       enginesByFeatureId.get(run.featureId)
@@ -915,6 +930,7 @@ function validateIterationCount(name, value) {
  *   production feature interaction.
  * @param {MLPerfEngineConfig[]} [config.engines=[]] - Engines whose production
  *   activity should be observed.
+ * @param {boolean} [config.reportEngineRuns=true]
  * @param {boolean} [config.measureFirstUse=true] - Whether to report the
  *   single first-use sample. The first-use scenario always runs.
  * @param {number} [config.coldIterations=5] - Cold-engine latency samples
@@ -924,6 +940,8 @@ function validateIterationCount(name, value) {
  *   runs after the latency samples.
  * @param {number} [config.peakMemorySampleIntervalMs=100] - Delay between memory
  *   samples in milliseconds.
+ * @param {number} [config.idleMemoryIterations=0]
+ * @param {number} [config.idleMemorySettleMs=2000]
  * @returns {Promise<void>}
  */
 async function runPerfScenario(
@@ -933,16 +951,20 @@ async function runPerfScenario(
     metricSuffix = "",
     scenario,
     engines = [],
+    reportEngineRuns = true,
     measureFirstUse = true,
     coldIterations = 5,
     warmIterations = 0,
     memoryIterations = 3,
     peakMemorySampleIntervalMs = 100,
+    idleMemoryIterations = 0,
+    idleMemorySettleMs = 2000,
   }
 ) {
   validateIterationCount("coldIterations", coldIterations);
   validateIterationCount("warmIterations", warmIterations);
   validateIterationCount("memoryIterations", memoryIterations);
+  validateIterationCount("idleMemoryIterations", idleMemoryIterations);
 
   const backend = pinnedBackend();
   if (backend) {
@@ -1031,7 +1053,8 @@ async function runPerfScenario(
         metricPrefix,
         "first-use",
         firstUse,
-        enginesByFeatureId
+        enginesByFeatureId,
+        reportEngineRuns
       );
     }
 
@@ -1048,7 +1071,8 @@ async function runPerfScenario(
         metricPrefix,
         "cold",
         observation,
-        enginesByFeatureId
+        enginesByFeatureId,
+        reportEngineRuns
       );
     }
 
@@ -1071,7 +1095,8 @@ async function runPerfScenario(
           metricPrefix,
           "warm",
           observation,
-          enginesByFeatureId
+          enginesByFeatureId,
+          reportEngineRuns
         );
       }
     }
@@ -1095,6 +1120,22 @@ async function runPerfScenario(
       );
 
       addPeakMemoryMeasurement(observation);
+    }
+
+    for (let iteration = 0; iteration < idleMemoryIterations; iteration++) {
+      await measure(
+        { lifecycle: "warm", sampleKind: "idle", iteration },
+        { captureEngineCreation: false }
+      );
+
+      const idleMemory = await measureIdleMemory(
+        servingProcess(firstUse),
+        idleMemorySettleMs
+      );
+      if (idleMemory === undefined) {
+        throw new Error("The engines' process is not running while idle.");
+      }
+      journal.add(`${metricPrefix}-idle-memory`, idleMemory);
     }
   } finally {
     await destroyEngines();

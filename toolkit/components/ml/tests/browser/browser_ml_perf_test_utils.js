@@ -189,6 +189,8 @@ add_task(async function test_run_perf_scenario_reports_engine_metrics() {
       coldIterations: 0,
       warmIterations: 1,
       memoryIterations: 1,
+      idleMemoryIterations: 1,
+      idleMemorySettleMs: 0,
     });
 
     const metrics = JSON.parse(message.replace("perfMetrics | ", ""));
@@ -196,7 +198,7 @@ add_task(async function test_run_perf_scenario_reports_engine_metrics() {
 
     Assert.equal(
       metrics.length,
-      10,
+      11,
       "Only feature-owned and shared engine measurements are reported"
     );
     Assert.deepEqual(
@@ -211,19 +213,24 @@ add_task(async function test_run_perf_scenario_reports_engine_metrics() {
     );
     Assert.equal(
       warmEngines.length,
-      3,
-      "Warmup, warm and memory runs happened"
+      4,
+      "Warmup, warm, memory and idle runs happened"
     );
     Assert.equal(
       new Set(warmEngines).size,
       1,
-      "Warm latency and memory reuse the warmup engine"
+      "Warm latency, memory and idle runs reuse the warmup engine"
     );
 
     const peakMemory = metricsByName.get("TEST-peak-memory-NATIVE");
 
     Assert.equal(peakMemory.values.length, 1, "Peak memory has one sample");
     Assert.greater(peakMemory.value, 0, "Peak memory is positive");
+
+    const idleMemory = metricsByName.get("TEST-idle-memory-NATIVE");
+
+    Assert.equal(idleMemory.values.length, 1, "Idle memory has one sample");
+    Assert.greater(idleMemory.value, 0, "Idle memory is positive");
 
     for (const name of [
       "engine-creation-time",
