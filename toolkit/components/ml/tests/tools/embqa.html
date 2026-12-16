@@ -1,0 +1,228 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embeddings on llama.cpp · review companion</title>
+<style>
+  :root { color-scheme: dark light; --bg: #15161a; --surface: #1c1d22; --ink: #e7e7ea; --muted: #8b8d96;
+          --line: #2c2e35; --accent: #8fb4ff; --ok: #5fb98a; --run: #7aa7f5; --attn: #d9a54a;
+          --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #fbfbfa; --surface: #f2f2f0; --ink: #1d1e22; --muted: #75777f; --line: #e2e2df;
+            --accent: #2f5fc4; --ok: #2f8a5b; --run: #3569d0; --attn: #b07a18; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  .page { max-width: 820px; margin: 0 auto; padding: 32px 24px 96px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
+  button { font: inherit; padding: 2px 10px; border: 1px solid var(--line); border-radius: 6px;
+           background: transparent; color: var(--ink); cursor: pointer; }
+  h1 { font-size: 26px; margin: 18px 0 6px; }
+  h2 { font-size: 18px; margin: 0; }
+  section { border-top: 1px solid var(--line); padding: 20px 0; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 13.5px; }
+  .pill { font: 12.5px var(--mono); padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); }
+  .ok { color: var(--ok); } .run { color: var(--run); } .attn { color: var(--attn); } .none { color: var(--muted); }
+  details { margin: 6px 0; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+  .comment { background: var(--surface); border-radius: 8px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }
+  .comment pre, .comment code { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; }
+  ul.fail { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+  table { border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
+  td, th { padding: 4px 12px 4px 0; text-align: left; }
+  .grid { margin: 18px 0 8px; }
+  .grid th { color: var(--muted); font-weight: normal; font-size: 12.5px; }
+  .grid td:first-child a { color: var(--ink); }
+</style>
+<div class="page">
+  <header><span>Review companion · <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2097838">meta bug 2097838</a>
+    · <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2097843">design, bug 2097843</a></span>
+    <span><span id="updated">loading…</span> <button id="refresh">Refresh</button></span></header>
+  <h1>Contextual embeddings on llama.cpp</h1>
+  <p class="meta">Bugs in landing order. Try pushes come from <code>embqa.sh</code>: fidelity (models) and perf at
+    2106167, 2106165 and 2106164, tests and builds on the whole stack.</p>
+  <table class="grid" id="grid"></table>
+  <div id="main"></div>
+</div>
+<script>
+const BUGS = ["2097839", "2097841", "2097842", "2106166", "2106167", "2106165", "2106164"];
+const STAGES = { 2106167: ["models", "perf"], 2106165: ["models", "perf"], 2106164: ["tests", "builds", "models", "perf"] };
+const PERF_ORDER = ["2106167", "2106165", "2106164"];
+const PARAMS = new URLSearchParams(location.search);
+const AUTHORS = ["vpollet@mozilla.com", ...PARAMS.getAll("author")];
+const TREEHERDER = "https://treeherder.mozilla.org";
+const BMO = "https://bugzilla.mozilla.org/rest";
+const PUSH_RE = /embeddings stack up to bug (\d+): ((?:tests|builds|models|perf)(?:, (?:tests|builds|models|perf))*)/;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+async function getJSON(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error(`${response.status} from ${new URL(url).host}`);
+  return response.json();
+}
+
+async function jobs(pushId) {
+  const all = [];
+  let url = `${TREEHERDER}/api/jobs/?push_id=${pushId}&count=2000`;
+  while (url) {
+    const page = await getJSON(url);
+    all.push(...page.results.map(r => Object.fromEntries(page.job_property_names.map((n, i) => [n, r[i]]))));
+    url = page.next;
+  }
+  return all;
+}
+
+async function summarize(push) {
+  const list = await jobs(push.id);
+  const counts = { done: 0, running: 0, failed: 0 };
+  const byLabel = new Map();
+  for (const job of list) {
+    const result = job.state === "completed" ? job.result : job.state;
+    if (["pending", "running", "unscheduled"].includes(result)) counts.running++;
+    else counts.done++;
+    if (!byLabel.has(job.job_type_name)) byLabel.set(job.job_type_name, []);
+    byLabel.get(job.job_type_name).push({ ...job, result });
+  }
+  const groups = new Map();
+  for (const [name, runs] of byLabel) {
+    const bad = runs.filter(j => ["testfailed", "busted", "exception"].includes(j.result));
+    if (!bad.length) continue;
+    counts.failed++;
+    const group = name.replace(/^test-[^/]+\//, "").replace(/-\d+(proc)?$/, "");
+    if (!groups.has(group)) groups.set(group, { name: group, tier: bad[0].tier, jobs: [], bad: 0, runs: 0 });
+    const g = groups.get(group);
+    const last = bad[bad.length - 1];
+    g.jobs.push({ name, url: `${TREEHERDER}/jobs?repo=try&revision=${push.revision}&selectedTaskRun=${last.task_id}.${last.retry_id}` });
+    g.bad += bad.length;
+    g.runs += runs.length;
+  }
+  const failures = [...groups.values()].sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+  return { revision: push.revision, total: list.length, counts, failures,
+           url: `${TREEHERDER}/jobs?repo=try&revision=${push.revision}` };
+}
+
+async function pushes() {
+  const newest = {};
+  for (const author of AUTHORS) {
+    const list = await getJSON(`${TREEHERDER}/api/project/try/push/?author=${encodeURIComponent(author)}&count=80`);
+    for (const push of list.results) {
+      const match = push.revisions.map(r => r.comments).join("\n").match(PUSH_RE);
+      if (!match || !STAGES[match[1]]) continue;
+      for (const kind of match[2].split(", ")) {
+        const key = `${match[1]}/${kind}`;
+        if (!newest[key] || push.push_timestamp > newest[key].push_timestamp) newest[key] = push;
+      }
+    }
+  }
+  const summaries = new Map();
+  for (const push of new Set(Object.values(newest))) summaries.set(push, summarize(push));
+  const out = {};
+  for (const [key, push] of Object.entries(newest)) out[key] = await summaries.get(push);
+  return out;
+}
+
+async function render(bug, text) {
+  const { html } = await getJSON(`${BMO}/bug/comment/render`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: Number(bug), text }),
+  });
+  return html;
+}
+
+async function bugInfo(bug) {
+  const [info, comments, attachments] = await Promise.all([
+    getJSON(`${BMO}/bug/${bug}?include_fields=summary,status,resolution`),
+    getJSON(`${BMO}/bug/${bug}/comment?include_fields=count,creator,creation_time,raw_text`),
+    getJSON(`${BMO}/bug/${bug}/attachment?include_fields=file_name,summary,is_obsolete,content_type`),
+  ]);
+  const list = comments.bugs[bug].comments;
+  const mine = list.filter(c => c.count > 0 && AUTHORS.includes(c.creator) && c.raw_text.trim());
+  const phab = attachments.bugs[bug]
+    .filter(a => a.content_type === "text/x-phabricator-request" && !a.is_obsolete)
+    .map(a => ({ id: (a.file_name.match(/D\d+/) || [""])[0], title: a.summary }));
+  return {
+    ...info.bugs[0],
+    description: list[0] ? await render(bug, list[0].raw_text) : "",
+    comments: await Promise.all(mine.map(async c => ({ count: c.count, time: c.creation_time, html: await render(bug, c.raw_text) }))),
+    phab,
+  };
+}
+
+function pushView(p, kind) {
+  if (!p) return `<span class="pill none">${kind}: not pushed</span>`;
+  const { done, running, failed } = p.counts;
+  let [cls, text] = ["ok", `${p.total} ok`];
+  if (failed) {
+    [cls, text] = ["attn", `${failed} failing`];
+  } else if (running) {
+    [cls, text] = ["run", `${done}/${p.total}`];
+  }
+  return `<a class="pill ${cls}" href="${p.url}">${kind}: ${text}</a>`;
+}
+
+function perfCompare(state, bug) {
+  const i = PERF_ORDER.indexOf(bug);
+  const now = state.pushes[`${bug}/perf`];
+  if (!now) return "";
+  const links = [`<a href="${now.url}&searchStr=perftest">perf jobs</a>`];
+  const before = i > 0 && state.pushes[`${PERF_ORDER[i - 1]}/perf`];
+  if (before) {
+    links.push(`<a href="https://perf.compare/compare-results?baseRev=${before.revision}&baseRepo=try&newRev=${now.revision}&newRepo=try&framework=15">PerfCompare against bug ${PERF_ORDER[i - 1]}</a>`);
+  }
+  return links.join(" · ");
+}
+
+function gridView(state) {
+  const kinds = ["tests", "builds", "models", "perf"];
+  const rows = Object.keys(STAGES).sort((a, b) => BUGS.indexOf(a) - BUGS.indexOf(b)).map(bug =>
+    `<tr><td><a href="#bug${bug}">Bug ${bug}</a></td>${kinds.map(k =>
+      `<td>${STAGES[bug].includes(k) ? pushView(state.pushes[`${bug}/${k}`], k) : ""}</td>`).join("")}</tr>`);
+  return `<tr><th>checkpoint</th>${kinds.map(() => "<th></th>").join("")}</tr>${rows.join("")}`;
+}
+
+function bugView(bug, state, i) {
+  const b = state.bugs[bug] || {};
+  const kinds = STAGES[bug] || [];
+  const failures = kinds.flatMap(k => (state.pushes[`${bug}/${k}`] || { failures: [] }).failures.map(f => ({ ...f, kind: k })));
+  return `<section id="bug${bug}">
+    <h2>${i + 1}. <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=${bug}">Bug ${bug}</a> ${esc(b.summary || "")}</h2>
+    <div class="meta">${esc([b.status, b.resolution].filter(Boolean).join(" "))}</div>
+    <div class="row">${b.phab && b.phab.length
+      ? b.phab.map(r => `<a href="https://phabricator.services.mozilla.com/${r.id}">${r.id}</a> <span class="meta">${esc(r.title)}</span>`).join("<br>")
+      : `<span class="meta">No Phabricator revision yet.</span>`}</div>
+    ${kinds.length ? `<div class="row">${kinds.map(k => pushView(state.pushes[`${bug}/${k}`], k)).join("")}</div>` : ""}
+    ${kinds.includes("perf") ? `<div class="row">${perfCompare(state, bug)}</div>` : ""}
+    ${failures.length ? `<ul class="fail">${failures.map(f =>
+      `<li><a href="${f.jobs[0].url}" title="${esc(f.jobs.map(j => j.name).join("\n"))}">${esc(f.name)}</a> <span class="meta">${f.kind}, tier ${f.tier}, ${f.jobs.length > 1 ? `${f.jobs.length} jobs, ` : ""}${f.bad}/${f.runs} runs failed</span></li>`).join("")}</ul>` : ""}
+    <details><summary>Description</summary><div class="comment">${b.description || ""}</div></details>
+    ${b.comments && b.comments.length ? `<details><summary>${b.comments.length} comment${b.comments.length > 1 ? "s" : ""} from the authors</summary>${
+      b.comments.map(c => `<div class="comment"><div class="meta">comment ${c.count} · ${new Date(c.time).toLocaleDateString()}</div>${c.html}</div>`).join("")}</details>` : ""}
+  </section>`;
+}
+
+let loading = false;
+async function refresh() {
+  if (loading) return;
+  loading = true;
+  document.getElementById("updated").textContent = "refreshing…";
+  try {
+    const [p, infos] = await Promise.all([pushes(), Promise.all(BUGS.map(b => bugInfo(b).catch(() => ({}))))]);
+    const state = { pushes: p, bugs: Object.fromEntries(BUGS.map((b, i) => [b, infos[i]])) };
+    document.getElementById("grid").innerHTML = gridView(state);
+    document.getElementById("main").innerHTML = BUGS.map((b, i) => bugView(b, state, i)).join("");
+    document.getElementById("updated").textContent = "updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch (e) {
+    document.getElementById("updated").textContent = "refresh failed: " + e.message;
+  } finally {
+    loading = false;
+  }
+}
+document.getElementById("refresh").onclick = refresh;
+refresh();
+</script>

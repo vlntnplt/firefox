@@ -1,0 +1,273 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embeddings performance</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --rule: #e1e0d9;
+  --border: rgba(11, 11, 11, 0.08);
+  --onnx: #8f8d86;
+  --llama: #2a78d6;
+  --cp-0: #86b6ef;
+  --cp-1: #2a78d6;
+  --cp-2: #104281;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #8a8983;
+    --rule: #2c2c2a;
+    --border: rgba(255, 255, 255, 0.08);
+    --onnx: #6f6e69;
+    --llama: #3987e5;
+    --cp-0: #184f95;
+    --cp-1: #3987e5;
+    --cp-2: #9ec5f4;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 40px 24px 80px;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+.sub { color: var(--ink-2); margin: 4px 0 0; }
+.bar-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 28px 0 8px; }
+.tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.tabs button {
+  font: inherit;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+  border-left: 1px solid var(--border);
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.tabs button:first-child { border-left: 0; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 13px; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.kicker { color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; margin: 0 0 4px; }
+.grid { margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 16px; }
+.metric { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px 16px; }
+.metric h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.metric h2 .unit { color: var(--muted); font-weight: 400; }
+.desc { color: var(--ink-2); margin: 2px 0 0; font-size: 13px; }
+.series { color: var(--muted); font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 4px 0 14px; overflow-wrap: anywhere; }
+.machine { display: grid; grid-template-columns: 92px 1fr; gap: 0 8px; padding: 8px 0; border-top: 1px solid var(--rule); }
+.machine:first-of-type { border-top: 0; }
+.mname { font-weight: 600; font-size: 13px; line-height: 16px; }
+.mname small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
+.rows { display: grid; grid-template-columns: 150px 1fr; gap: 3px 10px; align-items: center; }
+.rlabel { color: var(--ink-2); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.track { display: flex; align-items: center; gap: 6px; min-width: 0; height: 16px; }
+.fill { height: 12px; border-radius: 0 4px 4px 0; flex: none; min-width: 2px; }
+.val { font-size: 12px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.none { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Embeddings performance</h1>
+  <p class="sub" id="sub"></p>
+  <div class="bar-top">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <ul class="legend" id="legend"></ul>
+  </div>
+  <div id="view" role="tabpanel"></div>
+</main>
+<script>
+"use strict";
+(() => {
+const DATA = /*DATA*/null;
+if (!DATA) {
+  document.querySelector("main").innerHTML =
+    "<h1>No data</h1><p class='sub'>This is the template. Run <code>embperf.py report --html FILE</code> and open FILE.</p>";
+  return;
+}
+
+const METRICS = [
+  ["Inference, warm", "ms", [
+    ["EMBEDDINGS-SINGLE-tiny-engine-run-time-warm", "One tiny text", "Embed one 8-token text."],
+    ["EMBEDDINGS-SINGLE-short-engine-run-time-warm", "One short text", "Embed one 24-token text."],
+    ["EMBEDDINGS-SINGLE-long-engine-run-time-warm", "One long text", "Embed one 256-token text."],
+    ["EMBEDDINGS-BATCH-even-capped-engine-run-time-warm", "Aligned batch", "Embed 25 texts of 100 tokens each."],
+    ["EMBEDDINGS-HISTORY-25-engine-run-time-warm", "Uneven batch", "Embed 25 real history entries of mixed length."],
+  ]],
+  ["Startup", "ms", [
+    ["EMBEDDINGS-HISTORY-25-engine-creation-time-cold", "Engine creation, cold", "Create the engine on first use."],
+  ]],
+  ["Memory", "MiB", [
+    ["EMBEDDINGS-SINGLE-long-peak-memory", "Peak memory, long text", "Peak memory of the inference process while embedding one 256-token text."],
+    ["SEMANTICHISTORY-peak-memory", "Peak memory, urlbar", "Peak memory of the inference process while history is indexed and queried from the urlbar."],
+  ]],
+  ["Urlbar semantic history", "ms", [
+    ["SEMANTICHISTORY-semantic-result-latency-warm", "Result latency, warm", "Time until the semantic history result shows in the urlbar."],
+    ["SEMANTICHISTORY-semantic-result-latency-cold", "Result latency, cold", "Same, for the first query after the engine starts."],
+  ]],
+];
+
+const CHECKPOINTS = { 2106167: "routing", 2106165: "core pinning", 2106164: "sgemm kernels" };
+const bugOf = r => /bug (\d+)/.exec(r.title)?.[1] || r.rev;
+const revLabel = r => `${bugOf(r)} ${CHECKPOINTS[bugOf(r)] || ""}`.trim();
+const REVS = DATA.revisions.filter(r => DATA.runs.some(x => x.rev == r.rev && x.backends["llama.cpp"]));
+const LATEST = REVS.at(-1);
+
+const MACHINE_ORDER = ["linux", "macosx", "windows"];
+const machineName = m => {
+  if (m.includes("linux")) return "Linux";
+  if (m.includes("macosx")) return "macOS (Apple Silicon)";
+  if (m.includes("windows")) return "Windows";
+  return m;
+};
+const machineRank = m => {
+  const i = MACHINE_ORDER.findIndex(k => m.includes(k));
+  return i < 0 ? MACHINE_ORDER.length : i;
+};
+const MACHINES = [...new Set(DATA.runs.map(r => r.machine))].sort((a, b) => machineRank(a) - machineRank(b));
+
+const median = v => {
+  const s = [...v].sort((a, b) => a - b);
+  const n = s.length;
+  return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+};
+const values = (machine, rev, backend, series) =>
+  DATA.runs.find(r => r.machine == machine && r.rev == rev)?.backends?.[backend]?.[series] || null;
+function fmt(x) {
+  if (x < 1) return x.toFixed(2);
+  if (x < 10) return x.toFixed(1);
+  return String(Math.round(x));
+}
+
+function baseline(machine, series) {
+  const onnx = values(machine, LATEST.rev, "onnx-native", series);
+  if (onnx) return { label: "ONNX", v: onnx };
+  const def = values(machine, LATEST.rev, "default", series);
+  if (def && machine.includes("linux")) return { label: "static (Linux default)", v: def };
+  if (def) return { label: "default backend", v: def };
+  return null;
+}
+
+const VIEWS = {
+  versus: {
+    tab: "ONNX vs llama.cpp",
+    sub: () => `Latest checkpoint, bug ${bugOf(LATEST)}.`,
+    legend: [["ONNX", "--onnx"], ["llama.cpp", "--llama"]],
+    rows(machine, series) {
+      const b = baseline(machine, series);
+      return [
+        { label: b?.label || "ONNX", v: b?.v, color: "--onnx" },
+        { label: "llama.cpp", v: values(machine, LATEST.rev, "llama.cpp", series), color: "--llama" },
+      ];
+    },
+  },
+  stack: {
+    tab: "llama.cpp across the stack",
+    sub: () => "llama.cpp only, at each checkpoint of the patch stack, in landing order.",
+    legend: REVS.map((r, i) => [revLabel(r), `--cp-${Math.min(i, 2)}`]),
+    rows: (machine, series) =>
+      REVS.map((r, i) => ({ label: revLabel(r), v: values(machine, r.rev, "llama.cpp", series), color: `--cp-${Math.min(i, 2)}`, title: r.title })),
+  },
+};
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+function metricBlock(view, [series, title, desc], unit, group) {
+  const box = el("section", "metric");
+  box.append(el("p", "kicker", group));
+  const h = el("h2", null, `${title} `);
+  h.append(el("span", "unit", `· ${unit}`));
+  box.append(h, el("p", "desc", desc), el("p", "series", series));
+  const perMachine = MACHINES.map(m => ({ m, rows: view.rows(m, series).map(r => ({ ...r, med: r.v ? median(r.v) : null })) }));
+  const max = Math.max(...perMachine.flatMap(p => p.rows.map(r => r.med || 0)));
+  for (const { m, rows } of perMachine) {
+    const block = el("div", "machine");
+    const [name, detail] = machineName(m).split(/ \((.*)\)/);
+    const mname = el("div", "mname", name);
+    if (detail) mname.append(el("small", null, detail));
+    block.append(mname);
+    const grid = el("div", "rows");
+    for (const r of rows) {
+      grid.append(el("div", "rlabel", r.label));
+      const track = el("div", "track");
+      if (r.med == null) {
+        track.append(el("span", "none", "not measured"));
+      } else {
+        const fill = el("div", "fill");
+        fill.style.width = `calc((100% - 44px) * ${r.med / max})`;
+        fill.style.background = `var(${r.color})`;
+        track.append(fill, el("span", "val", fmt(r.med)));
+        track.title = `${machineName(m)}, ${r.label}: median ${fmt(r.med)} ${unit}\nruns: ${r.v.map(fmt).join(", ")} ${unit}`;
+      }
+      grid.append(track);
+    }
+    block.append(grid);
+    box.append(block);
+  }
+  return box;
+}
+
+function render(key) {
+  const view = VIEWS[key];
+  for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", b.dataset.view == key);
+  document.getElementById("sub").textContent =
+    `${view.sub()} Medians of ${median(DATA.runs.flatMap(r => Object.values(r.backends["llama.cpp"] || {}).map(v => v.length)))} CI runs per machine. Lower is better.`;
+  const legend = document.getElementById("legend");
+  legend.replaceChildren(
+    ...view.legend.map(([label, color]) => {
+      const li = el("li");
+      const sw = el("span", "swatch");
+      sw.style.background = `var(${color})`;
+      li.append(sw, label);
+      return li;
+    })
+  );
+  const grid = el("div", "grid");
+  for (const [group, unit, metrics] of METRICS) {
+    for (const m of metrics) grid.append(metricBlock(view, m, unit, group));
+  }
+  document.getElementById("view").replaceChildren(grid);
+}
+
+const tabs = document.getElementById("tabs");
+for (const [key, view] of Object.entries(VIEWS)) {
+  const b = el("button", null, view.tab);
+  b.dataset.view = key;
+  b.setAttribute("role", "tab");
+  b.addEventListener("click", () => {
+    history.replaceState(null, "", `#${key}`);
+    render(key);
+  });
+  tabs.append(b);
+}
+if (REVS.length < 2) tabs.hidden = true;
+render(location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "versus");
+})();
+</script>
+</body>
+</html>
